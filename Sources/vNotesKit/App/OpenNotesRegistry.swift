@@ -1,34 +1,47 @@
 import AppKit
 import Foundation
 
-/// One window per note. The sidebar and File menu focus an existing window
-/// instead of opening a second editor on the same file.
+/// Finds the window and tab that already show a note. Opening a note that is
+/// already open selects its tab instead of creating a second editor on it.
 @MainActor
 enum OpenNotesRegistry {
-    private final class WeakWindow {
-        weak var value: NSWindow?
-        init(_ value: NSWindow) { self.value = value }
-    }
+    private final class Entry {
+        weak var window: NSWindow?
+        weak var store: NoteStore?
 
-    private static var windows: [URL: WeakWindow] = [:]
-
-    static func register(url: URL, window: NSWindow) {
-        let key = url.standardizedFileURL
-        windows = windows.filter { $0.value.value != nil && $0.value.value !== window }
-        windows[key] = WeakWindow(window)
-    }
-
-    static func window(for url: URL) -> NSWindow? {
-        let key = url.standardizedFileURL
-        windows = windows.filter { $0.value.value != nil }
-        guard let window = windows[key]?.value else {
-            windows[key] = nil
-            return nil
+        init(window: NSWindow, store: NoteStore) {
+            self.window = window
+            self.store = store
         }
-        return window
+    }
+
+    private static var entries: [URL: Entry] = [:]
+
+    static func register(urls: [URL], window: NSWindow, store: NoteStore) {
+        entries = entries.filter { $0.value.window != nil && $0.value.window !== window }
+        for url in urls {
+            entries[url.standardizedFileURL] = Entry(window: window, store: store)
+        }
+    }
+
+    @discardableResult
+    static func focus(url: URL) -> Bool {
+        guard let entry = entry(for: url), let window = entry.window else { return false }
+        entry.store?.selectDocument(for: url, focusEditor: false)
+        window.makeKeyAndOrderFront(nil)
+        return true
     }
 
     static func unregister(window: NSWindow) {
-        windows = windows.filter { $0.value.value != nil && $0.value.value !== window }
+        entries = entries.filter { $0.value.window != nil && $0.value.window !== window }
+    }
+
+    private static func entry(for url: URL) -> Entry? {
+        prune()
+        return entries[url.standardizedFileURL]
+    }
+
+    private static func prune() {
+        entries = entries.filter { $0.value.window != nil }
     }
 }

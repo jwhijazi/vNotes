@@ -38,7 +38,8 @@ swift test                # runs the unit + UI snapshot tests
 
 ## Features
 
-- **Tabs** — one window, one tab per note, exactly like TextEdit.
+- **Tabs** — one window, one tab per open note; opening another note adds a tab
+  instead of replacing the current one.
 - **Markdown** — write plain Markdown, toggle a styled preview (⇧⌘R).
 - **Live Markdown styling** — markers dim, headings bold, links follow the accent, and code is monospaced while you type. Turn it off in Settings > Editor.
 - **Clickable links and hover previews** — preview links open in your browser; hover one for a compact card with its title, description, site, and Open Link button.

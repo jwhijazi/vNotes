@@ -34,7 +34,11 @@ private struct NoteInspectorContent: View {
     @State private var newTag = ""
 
     var body: some View {
-        ScrollView {
+        // A List, not a plain ScrollView. On macOS 26, AppKit-backed controls
+        // (the folder Picker and the tag TextField) inside a SwiftUI ScrollView
+        // can stop receiving clicks in the inspector; the hit test falls
+        // through to the scroll view. The List keeps the cards and scrolling.
+        List {
             VStack(alignment: .leading, spacing: 20) {
                 section("Note") {
                     row("Title") {
@@ -97,8 +101,13 @@ private struct NoteInspectorContent: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
         }
-        .frame(minWidth: 220, idealWidth: 280, maxWidth: 360)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     private func row<Content: View>(_ title: String,
@@ -134,27 +143,26 @@ private struct NoteInspectorContent: View {
     }
 
     private var folderMenu: some View {
-        Menu {
-            Button("No Folder") { store.move(document, to: nil) }
-            Divider()
+        Picker("Folder", selection: folderSelection) {
+            Text("No Folder").tag(URL?.none)
             ForEach(store.folders()) { folder in
-                Button {
-                    store.move(document, to: folder.url)
-                } label: {
-                    if store.folder(of: document) == folder.url {
-                        Label(folder.name, systemImage: "checkmark")
-                    } else {
-                        Text(folder.name)
-                    }
-                }
+                Text(folder.name).tag(Optional(folder.url))
             }
-        } label: {
-            Text(store.folder(of: document)?.lastPathComponent ?? "No Folder")
-                .lineLimit(1)
-                .foregroundStyle(.primary)
         }
-        .menuStyle(.borderlessButton)
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .controlSize(.small)
         .fixedSize()
+    }
+
+    private var folderSelection: Binding<URL?> {
+        Binding(
+            get: { store.folder(of: document) },
+            set: { newFolder in
+                guard newFolder != store.folder(of: document) else { return }
+                store.move(document, to: newFolder)
+            }
+        )
     }
 
     private var tagsEditor: some View {

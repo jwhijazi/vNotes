@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import os
 import UniformTypeIdentifiers
 
 public struct ContentView: View {
@@ -41,14 +42,14 @@ public struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             VStack(spacing: 0) {
+                if !store.openDocuments.isEmpty {
+                    NoteTabBar()
+                    Divider()
+                }
+
                 EditorAreaView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
-                    .overlay {
-                        if speech.isSpeaking {
-                            SpeakingGlow()
-                        }
-                    }
 
                 Divider()
                 StatusBarView()
@@ -56,6 +57,14 @@ public struct ContentView: View {
             .navigationTitle(store.selectedDocument?.displayTitle ?? "Notes")
             .navigationSubtitle(navigationSubtitle)
             .toolbar {
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        focusSearchField()
+                    } label: {
+                        Label("Search Notes", systemImage: "magnifyingglass")
+                    }
+                    .help("Search Notes (Option-Command-F)")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         activateReadAloud()
@@ -147,6 +156,10 @@ public struct ContentView: View {
             guard isLiveWindow else { return }
             registerOpenNote()
         }
+        .onChange(of: store.openDocuments.compactMap(\.fileURL)) { _, _ in
+            guard isLiveWindow else { return }
+            registerOpenNote()
+        }
         .onChange(of: isInspectorVisible) { _, visible in
             guard isLiveWindow else { return }
             if prefs.inspectorVisible != visible {
@@ -161,6 +174,7 @@ public struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
             guard isLiveWindow else { return }
             guard let window = note.object as? NSWindow, window === hostWindow else { return }
+            store.saveAll()
             OpenNotesRegistry.unregister(window: window)
         }
         .onAppear {
@@ -299,20 +313,12 @@ public struct ContentView: View {
         // the first window before a blank note is created.
         NoteWindowCoordinator.register(store)
         DispatchQueue.main.async {
-            store.bootstrap(preferredURL: restoredNoteURL)
+            // The store restores the last tab set and active tab. A window
+            // created for a specific file already has that note open.
+            store.bootstrap()
             restoreFindBar()
             NSApp.keyWindow?.makeFirstResponder(nil)
         }
-    }
-
-    /// A fresh window reopens the note the last window was showing.
-    private var restoredNoteURL: URL? {
-        guard let path = prefs.lastOpenNotePath, !path.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: path)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-              !isDirectory.boolValue else { return nil }
-        return url
     }
 
     private func restoreWindowState() {
@@ -397,58 +403,36 @@ public struct ContentView: View {
 
     private func registerOpenNote() {
         guard let hostWindow else { return }
-        if let url = store.selectedNoteURL {
-            OpenNotesRegistry.register(url: url, window: hostWindow)
-        } else {
+        let urls = store.openDocuments.compactMap(\.fileURL)
+        if urls.isEmpty {
             OpenNotesRegistry.unregister(window: hostWindow)
+        } else {
+            OpenNotesRegistry.register(urls: urls, window: hostWindow, store: store)
         }
     }
 
     private func openNoteInNewWindow(_ url: URL) {
-        if let window = OpenNotesRegistry.window(for: url) {
-            window.makeKeyAndOrderFront(nil)
+        if OpenNotesRegistry.focus(url: url) {
             return
         }
         openWindow(value: url)
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        var urls: [URL] = []
+        let collected = OSAllocatedUnfairLock(initialState: [URL]())
         let group = DispatchGroup()
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             group.enter()
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                if let url { urls.append(url) }
+                if let url {
+                    collected.withLock { $0.append(url) }
+                }
                 group.leave()
             }
         }
         group.notify(queue: .main) {
-            store.open(urls: urls)
+            store.open(urls: collected.withLock { $0 })
         }
         return true
-    }
-}
-
-/// A soft accent ring around the note body while it is read aloud.
-///
-/// The ring breathes slowly, so it reads as "audio is playing" without
-/// competing with the text. It holds still when Reduce Motion is on.
-private struct SpeakingGlow: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isBright = false
-
-    var body: some View {
-        Rectangle()
-            .strokeBorder(Palette.accent.opacity(isBright ? 0.55 : 0.3), lineWidth: 2)
-            .shadow(color: Palette.accent.opacity(isBright ? 0.35 : 0.18), radius: 10)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true),
-                       value: isBright)
-            .onAppear {
-                if !reduceMotion {
-                    isBright = true
-                }
-            }
     }
 }

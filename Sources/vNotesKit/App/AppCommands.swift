@@ -63,10 +63,24 @@ public struct AppCommands: Commands {
 
             Divider()
 
+            Button("Close Tab") {
+                if let store, store.currentDocument != nil {
+                    store.closeCurrentNote()
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+            }
+            .keyboardShortcut("w", modifiers: .command)
+
+            Button("Close Other Tabs") {
+                store?.closeOtherTabs()
+            }
+            .disabled(store == nil)
+
             Button("Close Window") {
                 NSApp.keyWindow?.performClose(nil)
             }
-            .keyboardShortcut("w", modifiers: .command)
+            .keyboardShortcut("w", modifiers: [.command, .shift])
         }
 
         CommandGroup(replacing: .saveItem) {
@@ -232,6 +246,22 @@ public struct AppCommands: Commands {
             Toggle("Sidebar", isOn: sidebarBinding)
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .disabled(store == nil)
+        }
+
+        CommandGroup(after: .sidebar) {
+            Divider()
+
+            Button("Next Tab") {
+                store?.selectNextTab()
+            }
+            .keyboardShortcut(.tab, modifiers: .control)
+            .disabled(store == nil)
+
+            Button("Previous Tab") {
+                store?.selectPreviousTab()
+            }
+            .keyboardShortcut(.tab, modifiers: [.control, .shift])
+            .disabled(store == nil)
         }
 
         // Format

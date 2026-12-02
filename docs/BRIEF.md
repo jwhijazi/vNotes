@@ -45,7 +45,8 @@ Two-column sidebar window:
 ```
 
 - Sidebar: library filters and the filtered note list.
-- Detail: one editor. No tab bar.
+- Detail: a tab strip for open notes and one editor. The active tab is the note
+  in the editor.
 - Inspector: metadata for the current note, hidden by default or remembered.
 - Status bar: word/character count and save state only.
 
@@ -58,13 +59,15 @@ One navigation level in the sidebar, with two filter levels at most:
 2. **Tags** — tag names with note counts. Selecting one filters by tag.
 3. **Notes** — notes matching the active folder/tag/filter, newest modified
    first. A folder and a tag filter are mutually exclusive in the sidebar.
-4. **Detail** — the selected note. Selecting another note saves the current one
-   and replaces the editor content.
+4. **Detail** — the active tab. Selecting another note opens it in a tab and
+   makes it active; opening a note that is already open selects its tab instead
+   of reading the file again. Closing a tab saves it.
 5. **Inspector** — folder, tags, file location, counts for the current note.
 
 Search is library-wide and replaces the sidebar's filter sections with results.
 The field sits at the top of the sidebar, above Folders, and Command-Option-F
-focuses it. Find in the open note stays on Command-F and lives in its own bar.
+focuses it. A magnifier in the detail toolbar focuses the same field. Find in
+the open note stays on Command-F and lives in its own bar.
 Clearing search restores the previous filter and note selection.
 
 Search results highlight the matched text in the accent and bold. The window
@@ -72,7 +75,7 @@ subtitle always names the current folder, tag, or result count.
 
 ### Entry points
 
-- The restored app window and the last selected note.
+- The restored app window and its open tabs, with the last active tab selected.
 - File > Open…, Finder “Open With”, and drag and drop of `.md` / `.txt` files.
 - Settings: the gear row pinned at the bottom of the sidebar, and Command-comma.
 - Read aloud: the speaker button in the detail column's toolbar.
@@ -99,11 +102,16 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 
 | Command | Menu | Shortcut | Notes |
 |---|---|---|---|
-| New Note | File | ⌘N | Creates a note, selects it, focuses the editor |
-| Open… | File | ⌘O | Open text/Markdown files |
+| New Note | File | ⌘N | Creates a note in a new tab, selects it, focuses the editor |
+| Open… | File | ⌘O | Open text/Markdown files in tabs |
 | Open Recent | File | — | Names, plus Clear Menu |
+| Open in New Window | File, context | — | Selects the existing tab when the note is already open; otherwise opens a new window |
 | Show in Finder | File, context | — | Reveals the note file |
-| Close Window | File | ⌘W | Standard window close |
+| Close Tab | File | ⌘W | Saves and closes the active tab, then selects its neighbor |
+| Close Other Tabs | File | — | Keeps only the active tab |
+| Close Window | File | ⇧⌘W | Standard window close |
+| Next Tab | View | ⌃⇥ | Cycles through open tabs |
+| Previous Tab | View | ⌃⇧⇥ | Cycles through open tabs |
 | Save | File | ⌘S | Saves the current note now |
 | Save As… | File | ⇧⌘S | Writes to a chosen file |
 | Rename… | File, context | — | Names the note and its title line |
@@ -114,7 +122,7 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Undo / Redo | Edit | ⌘Z / ⇧⌘Z | Standard responder chain; names the action |
 | Find… | Edit | ⌘F | Shows the in-note find bar |
 | Find Next / Previous | Edit | ⌘G / ⇧⌘G | Moves through matches |
-| Search Notes | sidebar field | ⌥⌘F | Focuses the library search field; opens the sidebar first when it is collapsed |
+| Search Notes | sidebar field, toolbar | ⌥⌘F | Focuses the library search field; opens the sidebar first when it is collapsed |
 | Markdown Preview | Format | ⇧⌘R | Toggles rendered view |
 | Show/Hide Sidebar | View | Control-⌘S | System `SidebarCommands` |
 | Show/Hide Inspector | View | Control-⌘I | System `InspectorCommands` |
@@ -155,7 +163,7 @@ shipped app stays small and the app works offline once the models are there.
 | What is read | From the caret to the end of the note. When the caret sits at the end, the whole note is read. In Markdown preview the whole note is read. |
 | Markdown | The syntax is removed before reading. Headings keep their words, emphasis markers are dropped, links become their title. |
 | Code | Fenced code blocks are skipped. Reading code aloud is noise. |
-| While reading | The note body carries a soft accent ring, and the note's sidebar row shows an accent waveform instead of its document icon. |
+| While reading | The note's sidebar row and its tab show an accent waveform instead of the document icon. On a selected row the waveform uses the on-accent color so it stays visible. |
 | Stopping | The same button stops the speech. |
 | No model | The button turns into a crossed-out speaker with a download badge. Clicking it opens Settings on the Speech tab. |
 | Voices | 28 Kokoro voices, American and British English, with a speed from 0.5× to 2×. |
@@ -220,6 +228,11 @@ stays calm; the content carries the color.
 - Sidebar note rows show the title, folder, and one trailing edited date
   (Today, Yesterday, 3d, or a short date). On hover the date yields to the •••
   menu. Never stack an excerpt, folder, and date.
+- The detail column starts with a 34 pt tab strip on the window background. A
+  tab is a rounded 26 pt row with a document icon, the note title, and a close
+  button. The active tab uses a neutral fill, a 1 pt border, and an accent icon;
+  it never uses an accent-filled row. A plus button at the trailing edge creates
+  a note. The strip scrolls horizontally when there are many tabs.
 - Empty states share `EmptyStateBadge` and one action. Use
   `ContentUnavailableView` where it fits; the sidebar and inspector reuse the
   badge anatomy.
@@ -229,7 +242,7 @@ stays calm; the content carries the color.
   created or explicitly switched to focuses the editor.
 - Sheets size to their content and scroll only when taller than the screen.
 - System transitions only. No new custom animation without a named motion token
-  and a Reduce Motion check. The speaking ring and waveform are the documented
+  and a Reduce Motion check. The sidebar and tab waveform are the documented
   exceptions.
 
 ## Preview and links
@@ -250,5 +263,5 @@ stays calm; the content carries the color.
 - Per-tag colors and more than one accent at a time.
 - Cloud sync.
 - Quick capture, menu bar extra, and global shortcuts.
-- Custom window tabs; the sidebar note list is the navigation.
+- Native macOS window tabs; vNotes has its own note tab strip.
 - Changing the Markdown dialect or the library file format.

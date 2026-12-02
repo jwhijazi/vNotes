@@ -23,6 +23,7 @@ public final class Preferences: ObservableObject {
         static let showWordCount = "vnotes.showWordCount"
         static let snapshotInterval = "vnotes.snapshotInterval"
         static let lastOpenNotePath = "vnotes.lastOpenNotePath"
+        static let openNotePaths = "vnotes.openNotePaths"
         static let scrollPositions = "vnotes.scrollPositions"
         static let sidebarVisible = "vnotes.window.sidebarVisible"
         static let inspectorVisible = "vnotes.window.inspectorVisible"
@@ -113,6 +114,13 @@ public final class Preferences: ObservableObject {
                 defaults.removeObject(forKey: Key.lastOpenNotePath)
             }
         }
+    }
+
+    /// The notes open as tabs in the last window, in tab order. A fresh
+    /// window restores this set so tabs survive a relaunch.
+    public var openNotePaths: [String] {
+        get { defaults.stringArray(forKey: Key.openNotePaths) ?? [] }
+        set { defaults.set(newValue, forKey: Key.openNotePaths) }
     }
 
     /// Editor scroll offset, keyed by the note file so switching notes or

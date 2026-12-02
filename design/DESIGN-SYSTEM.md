@@ -87,6 +87,13 @@ The toolbar has no custom background. Let the system material show; on macOS 26
 it is Liquid Glass, on macOS 15 it is the standard material. Never glass on
 content.
 
+## Inspector
+
+The inspector is a `List` with one row containing the card stack. Keep it a
+`List`, not a plain `ScrollView`: on macOS 26, AppKit-backed controls (`Picker`,
+`TextField`) inside a SwiftUI `ScrollView` in the inspector can stop receiving
+clicks even though they draw and respond to accessibility actions.
+
 ## Radius
 
 | Token | Use |
@@ -148,6 +155,7 @@ type size.
 | `.primary` | Result title. |
 | `.secondary` | Snippet base and line number. |
 | `Palette.accentText` + bold | Matched term in a snippet. |
+| `magnifyingglass` | Toolbar action that focuses the sidebar search field. |
 
 The toolbar subtitle is always present: the current folder, `#tag`, All Notes, or
 the search result count.
@@ -194,6 +202,25 @@ Rules that apply to every tab:
 - Trailing values line up. Use `LabeledContent`.
 - No control has a focus ring when the window opens.
 
+## Window tabs
+
+`NoteTabBar` sits above the editor in the detail column, one tab per open note.
+
+| Token | Use |
+|---|---|
+| 34 pt | Tab strip height, on `windowBackgroundColor`. |
+| 26 pt | Tab height, with a 7 pt continuous radius. |
+| 120–220 pt | Tab width range. Titles truncate at the tail. |
+| `Color.primary.opacity(0.08)` | Active tab fill. A 1 pt `Color.primary.opacity(0.12)` border. |
+| `Palette.accent` | Document icon on the active tab only. |
+| `.callout` | Tab title. Active is medium weight and `.primary`; the rest are `.secondary`. |
+| 20 × 20 pt | Close button hit area. It appears on the active tab and on hover. |
+
+The plus button at the trailing edge creates a note. The strip scrolls
+horizontally; it never wraps or shrinks tabs below 120 pt. While a note is read
+aloud, its tab swaps the document icon for the accent waveform, matching the
+sidebar row.
+
 ## Sidebar
 
 The sidebar is a `List` with `.listStyle(.sidebar)`. Three sections: Folders,
@@ -234,8 +261,8 @@ accent. No entrance animation.
 
 System transitions only. No custom animation in the app. SwiftUI honors
 Reduce Motion on its own. A new animation needs a named token and a Reduce
-Motion check before it lands. The speaking ring and the sidebar waveform are
-the documented exceptions; both hold still when Reduce Motion is on.
+Motion check before it lands. The sidebar and tab waveforms are the documented
+exceptions; both hold still when Reduce Motion is on.
 
 ## Speech
 
@@ -267,12 +294,14 @@ Rules:
   button never dead-ends.
 - Markdown is stripped before the text reaches the voice. A reader should not
   hear "asterisk asterisk".
-- While the note is read, the note body gets a soft accent ring (`SpeakingGlow`
-  in `ContentView`) and the note's sidebar row swaps its document icon for an
-  accent `waveform`. Both mark the same thing: this is the note being read.
-- The ring breathes on a 1.6 s cycle and the waveform uses the variable-color
-  symbol effect. With Reduce Motion on, the ring holds a steady brightness and
-  the waveform stops animating.
+- While the note is read, the note's sidebar row and its tab swap their document
+  icon for an accent `waveform`. Both mark the same thing: this is the note
+  being read.
+- A selected sidebar row uses `Palette.onAccent` for the waveform, so it stays
+  visible on the system selection pill and on a Plum or Garnet row fill.
+- The waveform uses the variable-color symbol effect. With Reduce Motion on, it
+  stops animating.
+- There is no ring or glow around the note body while it is read.
 - Fenced code blocks are skipped. Code read aloud is noise.
 - The models are about 100 MB. The download happens in Settings, never
   silently, and the person can remove them again.

@@ -188,9 +188,7 @@ struct SidebarView: View {
                         Button("Open") { store.openSearchResult(result) }
                         if let url = result.fileURL {
                             Button("Open in New Window") {
-                                if let window = OpenNotesRegistry.window(for: url) {
-                                    window.makeKeyAndOrderFront(nil)
-                                } else {
+                                if !OpenNotesRegistry.focus(url: url) {
                                     openWindow(value: url)
                                 }
                             }
@@ -478,7 +476,7 @@ struct SidebarView: View {
 
         return HStack(spacing: 8) {
             Image(systemName: isSpeaking ? "waveform" : (isOpen ? "doc.text.fill" : "doc.text"))
-                .foregroundStyle(isSpeaking ? Palette.accent : (isSelected ? selectedText : Color.secondary))
+                .foregroundStyle(isSelected ? selectedText : (isSpeaking ? Palette.accent : Color.secondary))
                 .symbolEffect(.variableColor.iterative.reversing,
                               isActive: isSpeaking && !reduceMotion)
                 .frame(width: 16)
@@ -570,10 +568,14 @@ struct SidebarView: View {
 
         Button("Open") { store.open(urls: [url]) }
         Button("Open in New Window") {
-            if let window = OpenNotesRegistry.window(for: url) {
-                window.makeKeyAndOrderFront(nil)
-            } else {
+            if !OpenNotesRegistry.focus(url: url) {
                 openWindow(value: url)
+            }
+        }
+
+        if targets.count == 1, let document = store.document(for: url) {
+            Button("Close Tab") {
+                store.close(id: document.id)
             }
         }
 
@@ -624,7 +626,9 @@ struct SidebarView: View {
             return
         }
 
-        if store.document(for: key) == nil {
+        if let document = store.document(for: key) {
+            store.selectDocument(document)
+        } else {
             store.open(urls: [key])
         }
 

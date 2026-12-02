@@ -383,7 +383,8 @@ public struct PreferencesView: View {
                 shortcutRow("New Note", "⌘N")
                 shortcutRow("New Folder…", "⇧⌘N")
                 shortcutRow("Open…", "⌘O")
-                shortcutRow("Close Window", "⌘W")
+                shortcutRow("Close Tab", "⌘W")
+                shortcutRow("Close Window", "⇧⌘W")
                 shortcutRow("Save", "⌘S")
                 shortcutRow("Save As…", "⇧⌘S")
             }
@@ -401,6 +402,8 @@ public struct PreferencesView: View {
                 shortcutRow("Show/Hide Sidebar", "⌃⌘S")
                 shortcutRow("Show/Hide Inspector", "⌃⌘I")
                 shortcutRow("Show/Hide Toolbar", "⌥⌘T")
+                shortcutRow("Next Tab", "⌃⇥")
+                shortcutRow("Previous Tab", "⌃⇧⇥")
             }
 
             Section("App") {

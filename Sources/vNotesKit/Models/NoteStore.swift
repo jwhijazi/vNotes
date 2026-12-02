@@ -10,6 +10,9 @@ public final class NoteStore: ObservableObject {
     /// Undo manager for library-level actions (rename, move, …).
     public let undoManager = UndoManager()
 
+    /// Notes open as tabs in this window, in tab order.
+    @Published public private(set) var openDocuments: [NoteDocument] = []
+    /// The active tab. `selectedDocument` is the view-facing name.
     @Published public private(set) var currentDocument: NoteDocument? {
         didSet { observeCurrentDocument() }
     }
@@ -97,17 +100,48 @@ public final class NoteStore: ObservableObject {
     }
 
     public func bootstrap(preferredURL: URL? = nil) {
-        guard currentDocument == nil else { return }
-        if let preferredURL, isRestorableNote(preferredURL) {
-            open(urls: [preferredURL], focusEditor: false)
+        guard currentDocument == nil, openDocuments.isEmpty else { return }
+
+        if let preferredURL {
+            if isRestorableNote(preferredURL) {
+                open(urls: [preferredURL], focusEditor: false)
+            } else {
+                openNewestNote(focusEditor: false)
+            }
             return
         }
+
+        let restored = prefs.openNotePaths
+            .map { URL(fileURLWithPath: $0) }
+            .filter { isRestorableNote($0) }
+        if !restored.isEmpty {
+            open(urls: restored, focusEditor: false)
+            if let path = prefs.lastOpenNotePath,
+               let selected = document(for: URL(fileURLWithPath: path)) {
+                selectDocument(selected, focusEditor: false)
+            }
+            return
+        }
+
+        // Upgrade path: older builds saved only the active note.
+        if let path = prefs.lastOpenNotePath {
+            let last = URL(fileURLWithPath: path)
+            if isRestorableNote(last) {
+                open(urls: [last], focusEditor: false)
+                return
+            }
+        }
+
+        openNewestNote(focusEditor: false)
+    }
+
+    private func openNewestNote(focusEditor: Bool) {
         let files = library.noteFiles()
         if files.isEmpty {
-            createNote(in: nil, focusEditor: false)
+            createNote(in: nil, focusEditor: focusEditor)
         } else {
-            // One editor: open the newest note. The rest stay in the sidebar.
-            open(urls: [files[0]], focusEditor: false)
+            // The newest note opens in the first tab; the rest stay in the sidebar.
+            open(urls: [files[0]], focusEditor: focusEditor)
         }
     }
 
@@ -144,13 +178,14 @@ public final class NoteStore: ObservableObject {
         saveCurrentIfNeeded()
         let document = NoteDocument(content: "")
         document.fileURL = library.allocateURL(in: folder)
+        openDocuments.append(document)
         currentDocument = document
         save(document)
         if let url = document.fileURL {
             recordRecent(url)
-            prefs.lastOpenNotePath = url.standardizedFileURL.path
         }
         libraryRevision += 1
+        persistOpenTabs()
         if focusEditor {
             editor.requestFocus(for: document.id, content: document.content)
         }
@@ -179,7 +214,7 @@ public final class NoteStore: ObservableObject {
             metadata.tags.removeAll { $0 == tag }
             MetadataStore.write(metadata, for: note)
         }
-        if let document = currentDocument, document.tags.contains(tag) {
+        for document in openDocuments where document.tags.contains(tag) {
             document.tags.removeAll { $0 == tag }
             writeMetadata(for: document)
         }
@@ -188,39 +223,106 @@ public final class NoteStore: ObservableObject {
         statusMessage = "Removed tag “\(tag)”"
     }
 
-    /// Opens files in the single editor. Opening more than one leaves the last
-    /// file visible; the rest remain available in the sidebar.
+    /// Opens each file as a tab and activates the last one. A file that is
+    /// already open is selected instead of read from disk again, so unsaved
+    /// text in that tab survives.
     public func open(urls: [URL], focusEditor: Bool = true) {
+        guard !urls.isEmpty else { return }
+
+        var target: NoteDocument?
         for url in urls {
             let standardized = url.standardizedFileURL
-            if let current = currentDocument,
-               current.fileURL?.standardizedFileURL == standardized {
+            if let existing = document(for: standardized) {
+                recordRecent(standardized)
+                target = existing
                 continue
             }
-            saveCurrentIfNeeded()
+
             let document = NoteDocument(content: library.readText(at: standardized),
                                         fileURL: standardized)
             document.tags = MetadataStore.read(for: standardized).tags
-            currentDocument = document
+            openDocuments.append(document)
             recordRecent(standardized)
+            target = document
         }
-        if let url = currentDocument?.fileURL {
-            prefs.lastOpenNotePath = url.standardizedFileURL.path
+
+        guard let target else { return }
+        if currentDocument !== target {
+            saveCurrentIfNeeded()
+            currentDocument = target
         }
-        if focusEditor, let document = currentDocument {
+        persistOpenTabs()
+        if focusEditor {
+            editor.requestFocus(for: target.id, content: target.content)
+        }
+    }
+
+    /// Makes an open note the active tab.
+    public func selectDocument(_ document: NoteDocument, focusEditor: Bool = true) {
+        guard openDocuments.contains(where: { $0 === document }) else { return }
+
+        if currentDocument !== document {
+            saveCurrentIfNeeded()
+            currentDocument = document
+        }
+        if let url = document.fileURL {
+            recordRecent(url)
+        }
+        persistOpenTabs()
+        if focusEditor {
             editor.requestFocus(for: document.id, content: document.content)
         }
     }
 
-    /// Saves and closes the current note. Used by tests and by deletion.
+    @discardableResult
+    public func selectDocument(for url: URL, focusEditor: Bool = true) -> Bool {
+        guard let document = document(for: url) else { return false }
+        selectDocument(document, focusEditor: focusEditor)
+        return true
+    }
+
+    public func selectDocument(id: UUID, focusEditor: Bool = true) {
+        guard let document = openDocuments.first(where: { $0.id == id }) else { return }
+        selectDocument(document, focusEditor: focusEditor)
+    }
+
+    public func selectNextTab() {
+        guard openDocuments.count > 1,
+              let current = currentDocument,
+              let index = openDocuments.firstIndex(where: { $0 === current }) else { return }
+        selectDocument(openDocuments[(index + 1) % openDocuments.count])
+    }
+
+    public func selectPreviousTab() {
+        guard openDocuments.count > 1,
+              let current = currentDocument,
+              let index = openDocuments.firstIndex(where: { $0 === current }) else { return }
+        let previous = index == 0 ? openDocuments.count - 1 : index - 1
+        selectDocument(openDocuments[previous])
+    }
+
+    /// Saves and closes one tab. Closing the active tab selects its neighbor.
     public func close(id: UUID) {
-        guard let document = currentDocument, document.id == id else { return }
+        guard let index = openDocuments.firstIndex(where: { $0.id == id }) else { return }
+        let document = openDocuments[index]
         if document.isDirty {
             save(document)
         }
         autosaveTasks[id]?.cancel()
         autosaveTasks[id] = nil
-        currentDocument = nil
+        openDocuments.remove(at: index)
+
+        if currentDocument === document {
+            if openDocuments.isEmpty {
+                currentDocument = nil
+            } else {
+                currentDocument = openDocuments[min(index, openDocuments.count - 1)]
+            }
+            if let currentDocument {
+                editor.requestFocus(for: currentDocument.id, content: currentDocument.content)
+            }
+        }
+        persistOpenTabs()
     }
 
     public func closeCurrentNote() {
@@ -228,9 +330,35 @@ public final class NoteStore: ObservableObject {
         close(id: currentDocument.id)
     }
 
+    /// Closes every tab except the active one, or except `keep` when one is
+    /// given (the tab context menu keeps the tab that was clicked).
+    public func closeOtherTabs(keeping keep: NoteDocument? = nil) {
+        guard let keep = keep ?? currentDocument,
+              openDocuments.contains(where: { $0 === keep }) else { return }
+        for document in openDocuments where document !== keep {
+            if document.isDirty {
+                save(document)
+            }
+            autosaveTasks[document.id]?.cancel()
+            autosaveTasks[document.id] = nil
+        }
+        openDocuments = [keep]
+        currentDocument = keep
+        persistOpenTabs()
+        editor.requestFocus(for: keep.id, content: keep.content)
+    }
+
     private func saveCurrentIfNeeded() {
         guard let document = currentDocument, document.isDirty else { return }
         save(document)
+    }
+
+    /// Writes the open tab set and the active note for the next launch.
+    private func persistOpenTabs() {
+        prefs.openNotePaths = openDocuments.compactMap {
+            $0.fileURL?.standardizedFileURL.path
+        }
+        prefs.lastOpenNotePath = currentDocument?.fileURL?.standardizedFileURL.path
     }
 
     // MARK: - Saving
@@ -261,7 +389,9 @@ public final class NoteStore: ObservableObject {
     }
 
     public func saveAll() {
-        saveCurrentIfNeeded()
+        for document in openDocuments where document.isDirty {
+            save(document)
+        }
     }
 
     public func saveAs(_ document: NoteDocument) {
@@ -287,7 +417,7 @@ public final class NoteStore: ObservableObject {
             document.lastSavedAt = Date()
             recordRecent(url)
             prefs.moveScrollPosition(from: oldURL, to: url)
-            prefs.lastOpenNotePath = url.standardizedFileURL.path
+            persistOpenTabs()
         } catch {
             errorMessage = "Could not save: \(error.localizedDescription)"
         }
@@ -393,36 +523,51 @@ public final class NoteStore: ObservableObject {
             return
         }
         var notes: [SearchableNote] = []
-        let openURL = currentDocument?.fileURL?.standardizedFileURL
-        for url in library.noteFiles() where url.standardizedFileURL != openURL {
+        var openURLs = Set<URL>()
+        for document in openDocuments {
+            if let url = document.fileURL {
+                openURLs.insert(url.standardizedFileURL)
+            }
+            notes.append(SearchableNote(id: document.id,
+                                        title: document.displayTitle,
+                                        fileURL: document.fileURL,
+                                        content: document.content))
+        }
+        for url in library.noteFiles() where !openURLs.contains(url.standardizedFileURL) {
             notes.append(SearchableNote(title: url.deletingPathExtension().lastPathComponent,
                                        fileURL: url,
                                        content: library.readText(at: url)))
-        }
-        if let document = currentDocument {
-            notes.append(SearchableNote(id: document.id, title: document.displayTitle,
-                                        fileURL: document.fileURL, content: document.content))
         }
         searchResults = SearchService.search(query: query, in: notes)
     }
 
     public func openSearchResult(_ result: SearchResult) {
-        if let document = currentDocument, document.id == result.noteID {
+        if let document = openDocuments.first(where: { $0.id == result.noteID })
+            ?? result.fileURL.flatMap({ document(for: $0) }) {
+            if currentDocument !== document {
+                selectDocument(document, focusEditor: false)
+            }
             editor.selectMatch(of: searchQuery, line: result.lineNumber, in: document.content)
             return
         }
+
         guard let url = result.fileURL else { return }
-        open(urls: [url])
+        open(urls: [url], focusEditor: false)
         if let document = currentDocument {
             editor.selectMatch(of: searchQuery, line: result.lineNumber, in: document.content)
         }
     }
 
-    /// The open document for a file URL, if that note is open.
+    /// The open document for a file URL, if that note is open as a tab.
     public func document(for url: URL) -> NoteDocument? {
         let target = url.standardizedFileURL
-        guard currentDocument?.fileURL?.standardizedFileURL == target else { return nil }
-        return currentDocument
+        return openDocuments.first {
+            $0.fileURL?.standardizedFileURL == target
+        }
+    }
+
+    public func isOpen(_ url: URL) -> Bool {
+        document(for: url) != nil
     }
 
     // MARK: - Folders and tags
@@ -447,14 +592,14 @@ public final class NoteStore: ObservableObject {
         library.notes(tagged: tag)
     }
 
-    /// Note files that carry a tag, including the current note when it has not
-    /// been saved to disk yet.
+    /// Note files that carry a tag, including open tabs that have not been
+    /// saved to disk yet.
     public func noteURLs(tagged tag: String) -> [URL] {
         var urls = library.notes(tagged: tag)
-        if let document = currentDocument,
-           document.tags.contains(tag),
-           let url = document.fileURL,
-           !urls.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) {
+        for document in openDocuments where document.tags.contains(tag) {
+            guard let url = document.fileURL,
+                  !urls.contains(where: { $0.standardizedFileURL == url.standardizedFileURL })
+            else { continue }
             urls.append(url)
         }
         return urls
@@ -465,9 +610,9 @@ public final class NoteStore: ObservableObject {
         for entry in library.tagCounts() {
             counts[entry.tag] = entry.count
         }
-        // The current note may not be on disk yet, so count its tags as well.
+        // An open tab may not be on disk yet, so count its tags as well.
         let savedURLs = Set(library.noteFiles().map { $0.standardizedFileURL })
-        if let document = currentDocument {
+        for document in openDocuments {
             if let url = document.fileURL, savedURLs.contains(url.standardizedFileURL) {
                 for tag in document.tags {
                     let onDisk = MetadataStore.read(for: url).tags
@@ -506,7 +651,7 @@ public final class NoteStore: ObservableObject {
         // Resolve these while the old folder still exists; /var and /private/var
         // do not normalize once the path is gone.
         let wasSelected = selectedFolder.map { samePath($0, folder.url) } ?? false
-        let openNote = currentDocument.flatMap { document -> (NoteDocument, URL)? in
+        let openNotes = openDocuments.compactMap { document -> (NoteDocument, URL)? in
             guard let url = document.fileURL,
                   let oldFolder = NoteFolder.folder(of: url, in: library),
                   samePath(oldFolder, folder.url) else { return nil }
@@ -526,11 +671,12 @@ public final class NoteStore: ObservableObject {
                     to: renamed.url.appendingPathComponent(oldURL.lastPathComponent)
                 )
             }
-            if let (document, url) = openNote {
+            for (document, url) in openNotes {
                 let resolvedURL = url.standardizedFileURL.resolvingSymlinksInPath()
                 let suffix = resolvedURL.path.dropFirst(resolvedFolder.path.count)
                 document.fileURL = URL(fileURLWithPath: renamed.url.path + suffix)
             }
+            persistOpenTabs()
             libraryRevision += 1
             statusMessage = "Renamed folder to “\(renamed.name)”"
         } catch {
@@ -540,7 +686,10 @@ public final class NoteStore: ObservableObject {
 
     public func deleteFolder(_ folder: NoteFolder) {
         let wasSelected = selectedFolder.map { samePath($0, folder.url) } ?? false
-        let openNote = currentDocument?.fileURL
+        let openNotes = openDocuments.compactMap { document -> (NoteDocument, URL)? in
+            guard let url = document.fileURL else { return nil }
+            return (document, url)
+        }
         do {
             let moves = try library.deleteFolder(folder)
             for (oldURL, newURL) in moves {
@@ -549,11 +698,12 @@ public final class NoteStore: ObservableObject {
             if wasSelected {
                 selectedFolder = nil
             }
-            if let document = currentDocument,
-               let url = openNote,
-               let move = moves.first(where: { $0.key.lastPathComponent == url.lastPathComponent }) {
-                document.fileURL = move.value
+            for (document, url) in openNotes {
+                if let move = moves.first(where: { $0.key.lastPathComponent == url.lastPathComponent }) {
+                    document.fileURL = move.value
+                }
             }
+            persistOpenTabs()
             libraryRevision += 1
             statusMessage = "Deleted folder “\(folder.name)”"
         } catch {
@@ -608,6 +758,7 @@ public final class NoteStore: ObservableObject {
                 document.lastSavedAt = Date()
             }
             writeMetadata(for: document)
+            persistOpenTabs()
             libraryRevision += 1
             statusMessage = "Renamed to “\(clean)”"
             undoManager.registerUndo(withTarget: self) { store in
@@ -671,6 +822,7 @@ public final class NoteStore: ObservableObject {
             prefs.moveScrollPosition(from: source, to: destination)
             document.fileURL = destination
             writeMetadata(for: document)
+            persistOpenTabs()
             libraryRevision += 1
             statusMessage = folder.map { "Filed in “\($0.lastPathComponent)”" } ?? "Moved out of its folder"
             undoManager.registerUndo(withTarget: self) { store in

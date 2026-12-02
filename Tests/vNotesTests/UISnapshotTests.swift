@@ -36,6 +36,8 @@ final class UISnapshotTests: XCTestCase {
         let autosaveDelay: Double
         let showWordCount: Bool
         let snapshotInterval: Double
+        let openNotePaths: [String]
+        let lastOpenNotePath: String?
     }
 
     private struct SnapshotLibrary {
@@ -77,7 +79,9 @@ final class UISnapshotTests: XCTestCase {
             autosaveEnabled: prefs.autosaveEnabled,
             autosaveDelay: prefs.autosaveDelay,
             showWordCount: prefs.showWordCount,
-            snapshotInterval: prefs.snapshotInterval
+            snapshotInterval: prefs.snapshotInterval,
+            openNotePaths: prefs.openNotePaths,
+            lastOpenNotePath: prefs.lastOpenNotePath
         )
         prefs.resetToDefaults()
 
@@ -113,6 +117,8 @@ final class UISnapshotTests: XCTestCase {
             prefs.autosaveDelay = previousPreferences.autosaveDelay
             prefs.showWordCount = previousPreferences.showWordCount
             prefs.snapshotInterval = previousPreferences.snapshotInterval
+            prefs.openNotePaths = previousPreferences.openNotePaths
+            prefs.lastOpenNotePath = previousPreferences.lastOpenNotePath
         }
         try? FileManager.default.removeItem(at: temporaryRoot)
     }
@@ -124,6 +130,16 @@ final class UISnapshotTests: XCTestCase {
         try captureBoth(contentView(store, inspector: false),
                          size: mainSize,
                          named: "ui-editor")
+    }
+
+    func testTabsLightAndDark() throws {
+        let library = try makeLibrary()
+        let urls = [library.secondary.fileURL, library.third.fileURL].compactMap { $0 }
+        library.store.open(urls: urls, focusEditor: false)
+        library.store.selectDocument(library.primary, focusEditor: false)
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-tabs")
     }
 
     func testWideReadingWidthLightAndDark() throws {
@@ -457,6 +473,9 @@ final class UISnapshotTests: XCTestCase {
                                   title: "Weekly plan",
                                   content: sample,
                                   tags: ["urgent", "weekly"])
+        for document in store.openDocuments where document.id != primary.id {
+            store.close(id: document.id)
+        }
         store.selectedFolder = nil
         store.selectedTag = nil
         store.statusMessage = ""
