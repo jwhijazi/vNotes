@@ -1,0 +1,171 @@
+import Foundation
+import Combine
+
+/// The widest comfortable line for prose, in points.
+public enum ReadingWidth {
+    public static let comfortablePointWidth: CGFloat = 700
+}
+
+/// User preferences, persisted in `UserDefaults`.
+@MainActor
+public final class Preferences: ObservableObject {
+    public static let shared = Preferences()
+
+    private let defaults = UserDefaults.standard
+
+    private enum Key {
+        static let fontSize = "vnotes.fontSize"
+        static let monospaced = "vnotes.monospaced"
+        static let markdownStyling = "vnotes.markdownStyling"
+        static let comfortableReadingWidth = "vnotes.comfortableReadingWidth"
+        static let autosaveEnabled = "vnotes.autosaveEnabled"
+        static let autosaveDelay = "vnotes.autosaveDelay"
+        static let showWordCount = "vnotes.showWordCount"
+        static let snapshotInterval = "vnotes.snapshotInterval"
+        static let lastOpenNotePath = "vnotes.lastOpenNotePath"
+        static let scrollPositions = "vnotes.scrollPositions"
+        static let sidebarVisible = "vnotes.window.sidebarVisible"
+        static let inspectorVisible = "vnotes.window.inspectorVisible"
+        static let previewVisible = "vnotes.window.previewVisible"
+        static let findBarVisible = "vnotes.window.findBarVisible"
+        static let selectedFolderPath = "vnotes.window.selectedFolder"
+        static let selectedTag = "vnotes.window.selectedTag"
+        static let speechVoice = "vnotes.speech.voice"
+        static let speechSpeed = "vnotes.speech.speed"
+    }
+
+    @Published public var fontSize: Double { didSet { defaults.set(fontSize, forKey: Key.fontSize) } }
+    @Published public var useMonospacedFont: Bool { didSet { defaults.set(useMonospacedFont, forKey: Key.monospaced) } }
+    @Published public var useMarkdownStyling: Bool {
+        didSet { defaults.set(useMarkdownStyling, forKey: Key.markdownStyling) }
+    }
+    @Published public var useComfortableReadingWidth: Bool {
+        didSet { defaults.set(useComfortableReadingWidth, forKey: Key.comfortableReadingWidth) }
+    }
+    @Published public var autosaveEnabled: Bool { didSet { defaults.set(autosaveEnabled, forKey: Key.autosaveEnabled) } }
+    @Published public var autosaveDelay: Double { didSet { defaults.set(autosaveDelay, forKey: Key.autosaveDelay) } }
+    @Published public var showWordCount: Bool { didSet { defaults.set(showWordCount, forKey: Key.showWordCount) } }
+    @Published public var snapshotInterval: Double { didSet { defaults.set(snapshotInterval, forKey: Key.snapshotInterval) } }
+
+    /// The Kokoro voice the note is read with.
+    @Published public var speechVoice: String {
+        didSet { defaults.set(speechVoice, forKey: Key.speechVoice) }
+    }
+
+    /// How fast the note is read, from 0.5 to 2.0.
+    @Published public var speechSpeed: Double {
+        didSet { defaults.set(speechSpeed, forKey: Key.speechSpeed) }
+    }
+
+    private init() {
+        fontSize = defaults.object(forKey: Key.fontSize) as? Double ?? 13
+        useMonospacedFont = defaults.bool(forKey: Key.monospaced)
+        useMarkdownStyling = defaults.object(forKey: Key.markdownStyling) as? Bool ?? true
+        useComfortableReadingWidth = defaults.object(forKey: Key.comfortableReadingWidth) as? Bool ?? true
+        autosaveEnabled = defaults.object(forKey: Key.autosaveEnabled) as? Bool ?? true
+        autosaveDelay = defaults.object(forKey: Key.autosaveDelay) as? Double ?? 1.5
+        showWordCount = defaults.object(forKey: Key.showWordCount) as? Bool ?? true
+        snapshotInterval = defaults.object(forKey: Key.snapshotInterval) as? Double ?? 60
+        speechVoice = defaults.string(forKey: Key.speechVoice) ?? SpeechVoiceCatalog.defaultVoiceID
+        speechSpeed = defaults.object(forKey: Key.speechSpeed) as? Double ?? 1.0
+    }
+
+    /// Window chrome and library filter from the last session. These are
+    /// written by the focused window and applied to a fresh window.
+    public var sidebarVisible: Bool {
+        get { defaults.object(forKey: Key.sidebarVisible) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.sidebarVisible) }
+    }
+
+    public var inspectorVisible: Bool {
+        get { defaults.object(forKey: Key.inspectorVisible) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.inspectorVisible) }
+    }
+
+    public var previewVisible: Bool {
+        get { defaults.bool(forKey: Key.previewVisible) }
+        set { defaults.set(newValue, forKey: Key.previewVisible) }
+    }
+
+    public var findBarVisible: Bool {
+        get { defaults.bool(forKey: Key.findBarVisible) }
+        set { defaults.set(newValue, forKey: Key.findBarVisible) }
+    }
+
+    public var selectedFolderPath: String {
+        get { defaults.string(forKey: Key.selectedFolderPath) ?? "" }
+        set { defaults.set(newValue, forKey: Key.selectedFolderPath) }
+    }
+
+    public var selectedTag: String {
+        get { defaults.string(forKey: Key.selectedTag) ?? "" }
+        set { defaults.set(newValue, forKey: Key.selectedTag) }
+    }
+
+    /// The note the last window was showing. Used only when a fresh window
+    /// has no scene state of its own.
+    public var lastOpenNotePath: String? {
+        get { defaults.string(forKey: Key.lastOpenNotePath) }
+        set {
+            if let newValue {
+                defaults.set(newValue, forKey: Key.lastOpenNotePath)
+            } else {
+                defaults.removeObject(forKey: Key.lastOpenNotePath)
+            }
+        }
+    }
+
+    /// Editor scroll offset, keyed by the note file so switching notes or
+    /// relaunching returns to the same place.
+    public func scrollPosition(for url: URL?) -> Double {
+        guard let key = Self.scrollKey(for: url) else { return 0 }
+        return scrollPositions[key] ?? 0
+    }
+
+    public func setScrollPosition(_ y: Double, for url: URL?) {
+        guard let key = Self.scrollKey(for: url) else { return }
+        var positions = scrollPositions
+        if y <= 0 {
+            positions[key] = nil
+        } else {
+            positions[key] = y
+        }
+        scrollPositions = positions
+    }
+
+    public func moveScrollPosition(from oldURL: URL?, to newURL: URL?) {
+        guard let oldKey = Self.scrollKey(for: oldURL),
+              let newKey = Self.scrollKey(for: newURL),
+              oldKey != newKey else { return }
+        var positions = scrollPositions
+        guard let value = positions.removeValue(forKey: oldKey) else { return }
+        positions[newKey] = value
+        scrollPositions = positions
+    }
+
+    private var scrollPositions: [String: Double] {
+        get {
+            let raw = defaults.dictionary(forKey: Key.scrollPositions) ?? [:]
+            return raw.compactMapValues { value in
+                if let number = value as? NSNumber { return number.doubleValue }
+                return value as? Double
+            }
+        }
+        set { defaults.set(newValue, forKey: Key.scrollPositions) }
+    }
+
+    private static func scrollKey(for url: URL?) -> String? {
+        url?.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    public func resetToDefaults() {
+        fontSize = 13
+        useMonospacedFont = false
+        useMarkdownStyling = true
+        useComfortableReadingWidth = true
+        autosaveEnabled = true
+        autosaveDelay = 1.5
+        showWordCount = true
+        snapshotInterval = 60
+    }
+}

@@ -1,0 +1,424 @@
+import AppKit
+
+/// A small, dependency-free Markdown renderer.
+///
+/// Supports: ATX headings, bold/italic/strikethrough, inline code, fenced code
+/// blocks, blockquotes, ordered/unordered lists, horizontal rules, links and
+/// paragraphs. Output is an `NSAttributedString` ready for an `NSTextView`.
+public enum MarkdownRenderer {
+    // MARK: - Public API
+
+    public static func render(_ source: String,
+                              baseFont: NSFont,
+                              linkColor: NSColor = .linkColor) -> NSAttributedString {
+        let output = NSMutableAttributedString()
+        let lines = source.components(separatedBy: "\n")
+        var index = 0
+
+        while index < lines.count {
+            let line = lines[index]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            if trimmed.isEmpty {
+                output.append(NSAttributedString(string: "\n"))
+                index += 1
+                continue
+            }
+
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                let fence = String(trimmed.prefix(while: { $0 == "`" || $0 == "~" }))
+                let language = String(trimmed.dropFirst(fence.count)).trimmingCharacters(in: .whitespaces)
+                var body: [String] = []
+                index += 1
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    if candidate.hasPrefix(fence) { index += 1; break }
+                    body.append(lines[index])
+                    index += 1
+                }
+                output.append(renderCodeBlock(body, language: language, baseFont: baseFont))
+                output.append(NSAttributedString(string: "\n"))
+                continue
+            }
+
+            if trimmed.hasPrefix("#") {
+                let hashes = trimmed.prefix(while: { $0 == "#" }).count
+                let text = String(trimmed.dropFirst(hashes)).trimmingCharacters(in: .whitespaces)
+                output.append(renderHeading(text, level: min(hashes, 6), baseFont: baseFont, linkColor: linkColor))
+                output.append(NSAttributedString(string: "\n"))
+                index += 1
+                continue
+            }
+
+            if isHorizontalRule(trimmed) {
+                output.append(renderHorizontalRule())
+                output.append(NSAttributedString(string: "\n"))
+                index += 1
+                continue
+            }
+
+            if trimmed.hasPrefix(">") {
+                var quoteLines: [String] = []
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    guard candidate.hasPrefix(">") else { break }
+                    quoteLines.append(String(candidate.dropFirst()).trimmingCharacters(in: .whitespaces))
+                    index += 1
+                }
+                output.append(renderQuote(quoteLines, baseFont: baseFont, linkColor: linkColor))
+                output.append(NSAttributedString(string: "\n"))
+                continue
+            }
+
+            if let item = listItem(in: trimmed) {
+                var items: [ListItem] = [item]
+                let ordered = item.ordered
+                var cursor = index + 1
+                while cursor < lines.count {
+                    let candidate = lines[cursor].trimmingCharacters(in: .whitespaces)
+                    guard let next = listItem(in: candidate), next.ordered == ordered else { break }
+                    items.append(next)
+                    cursor += 1
+                }
+                index = cursor
+                output.append(renderList(items, baseFont: baseFont, linkColor: linkColor))
+                output.append(NSAttributedString(string: "\n"))
+                continue
+            }
+
+            var paragraph: [String] = []
+            while index < lines.count {
+                let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                if candidate.isEmpty || candidate.hasPrefix("#") || candidate.hasPrefix(">")
+                    || candidate.hasPrefix("```") || candidate.hasPrefix("~~~")
+                    || isHorizontalRule(candidate) || listItem(in: candidate) != nil {
+                    break
+                }
+                paragraph.append(lines[index])
+                index += 1
+            }
+            output.append(renderInline(paragraph.joined(separator: "\n"), baseFont: baseFont, linkColor: linkColor))
+            output.append(NSAttributedString(string: "\n"))
+        }
+
+        return output
+    }
+
+    // MARK: - Block rendering
+
+    private struct ListItem {
+        let marker: String
+        let text: String
+        let ordered: Bool
+    }
+
+    private static func renderHeading(_ text: String,
+                                      level: Int,
+                                      baseFont: NSFont,
+                                      linkColor: NSColor) -> NSAttributedString {
+        let size = MarkdownTypeScale.headingSize(level: level, basePointSize: baseFont.pointSize)
+        let body = renderInline(text, baseFont: baseFont, linkColor: linkColor)
+        let result = NSMutableAttributedString(attributedString: body)
+        result.addAttributes([.font: NSFont.boldSystemFont(ofSize: size), .foregroundColor: NSColor.labelColor],
+                              range: NSRange(location: 0, length: result.length))
+        return result
+    }
+
+    private static func renderQuote(_ lines: [String],
+                                    baseFont: NSFont,
+                                    linkColor: NSColor) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (offset, line) in lines.enumerated() {
+            let body = renderInline(line, baseFont: baseFont, linkColor: linkColor)
+            result.append(NSAttributedString(string: "▎ ", attributes: [
+                .font: baseFont,
+                .foregroundColor: NSColor.tertiaryLabelColor
+            ]))
+            let mutable = NSMutableAttributedString(attributedString: body)
+            mutable.addAttributes([.foregroundColor: NSColor.secondaryLabelColor],
+                                   range: NSRange(location: 0, length: mutable.length))
+            result.append(mutable)
+            if offset < lines.count - 1 {
+                result.append(NSAttributedString(string: "\n"))
+            }
+        }
+        return result
+    }
+
+    private static func renderList(_ items: [ListItem],
+                                   baseFont: NSFont,
+                                   linkColor: NSColor) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (offset, item) in items.enumerated() {
+            let bullet = item.ordered ? "\(offset + 1)." : "•"
+            result.append(NSAttributedString(string: "\(bullet)  ", attributes: [
+                .font: baseFont,
+                .foregroundColor: NSColor.tertiaryLabelColor
+            ]))
+            result.append(renderInline(item.text, baseFont: baseFont, linkColor: linkColor))
+            if offset < items.count - 1 {
+                result.append(NSAttributedString(string: "\n"))
+            }
+        }
+        return result
+    }
+
+    private static func renderCodeBlock(_ lines: [String], language: String, baseFont: NSFont) -> NSAttributedString {
+        let font = NSFont.monospacedSystemFont(
+            ofSize: MarkdownTypeScale.codeSize(basePointSize: baseFont.pointSize),
+            weight: .regular
+        )
+        var body = lines.joined(separator: "\n")
+        if !body.isEmpty { body += "\n" }
+        let result = NSMutableAttributedString(string: body, attributes: [
+            .font: font,
+            .foregroundColor: NSColor.textColor,
+            .backgroundColor: codeBackgroundColor
+        ])
+        if !language.isEmpty {
+            result.insert(NSAttributedString(string: language.uppercased() + "\n", attributes: [
+                .font: NSFont.systemFont(
+                    ofSize: MarkdownTypeScale.codeLabelSize(basePointSize: baseFont.pointSize),
+                    weight: .semibold
+                ),
+                .foregroundColor: NSColor.tertiaryLabelColor
+            ]), at: 0)
+        }
+        return result
+    }
+
+    private static func renderHorizontalRule() -> NSAttributedString {
+        NSAttributedString(string: "───────────", attributes: [
+            .font: NSFont.systemFont(ofSize: 10),
+            .foregroundColor: NSColor.quaternaryLabelColor
+        ])
+    }
+
+    private static func isHorizontalRule(_ line: String) -> Bool {
+        let stripped = line.replacingOccurrences(of: " ", with: "")
+        guard stripped.count >= 3 else { return false }
+        return ["-", "*", "_"].allSatisfy { character in
+            stripped.allSatisfy { $0 == character }
+        }
+    }
+
+    private static func listItem(in line: String) -> ListItem? {
+        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+            return ListItem(marker: String(line.prefix(1)), text: String(line.dropFirst(2)), ordered: false)
+        }
+        let digits = line.prefix(while: { $0.isNumber })
+        if !digits.isEmpty {
+            let after = line.dropFirst(digits.count)
+            if after.hasPrefix(". ") {
+                return ListItem(marker: "\(digits).", text: String(after.dropFirst(2)), ordered: true)
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Inline rendering
+
+    public static func renderInline(_ text: String,
+                                    baseFont: NSFont,
+                                    linkColor: NSColor = .linkColor) -> NSAttributedString {
+        let output = NSMutableAttributedString()
+        let base: [NSAttributedString.Key: Any] = [
+            .font: baseFont,
+            .foregroundColor: NSColor.labelColor
+        ]
+        appendInline(text, base: base, linkColor: linkColor, to: output)
+        return output
+    }
+
+    private enum Marker: Int {
+        case code, bold, strike, link, italic
+    }
+
+    private struct MarkerHit {
+        let marker: Marker
+        let location: Int
+        let length: Int
+        var end: Int { location + length }
+    }
+
+    private static func appendInline(_ text: String,
+                                     base: [NSAttributedString.Key: Any],
+                                     linkColor: NSColor,
+                                     to output: NSMutableAttributedString) {
+        let ns = text as NSString
+        var cursor = 0
+        var pending = ""
+
+        func flush() {
+            guard !pending.isEmpty else { return }
+            output.append(NSAttributedString(string: pending, attributes: base))
+            pending = ""
+        }
+
+        while cursor < ns.length {
+            guard let hit = nextMarker(in: ns, from: cursor) else { break }
+            pending += ns.substring(with: NSRange(location: cursor, length: hit.location - cursor))
+            let inner = ns.substring(with: NSRange(location: hit.location, length: hit.length))
+
+            switch hit.marker {
+            case .code:
+                flush()
+                let codeText = String(inner.dropFirst().dropLast())
+                output.append(NSAttributedString(string: codeText, attributes: base.merging([
+                    .font: NSFont.monospacedSystemFont(ofSize: baseFontSize(base), weight: .regular),
+                    .foregroundColor: NSColor.labelColor,
+                    .backgroundColor: codeBackgroundColor
+                ]) { _, new in new }))
+            case .bold:
+                flush()
+                var boldBase = base
+                boldBase[.font] = NSFont.boldSystemFont(ofSize: baseFontSize(base))
+                let piece = NSMutableAttributedString()
+                appendInline(String(inner.dropFirst(2).dropLast(2)), base: boldBase, linkColor: linkColor, to: piece)
+                output.append(piece)
+            case .strike:
+                flush()
+                var strikeBase = base
+                strikeBase[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                let piece = NSMutableAttributedString()
+                appendInline(String(inner.dropFirst(2).dropLast(2)), base: strikeBase, linkColor: linkColor, to: piece)
+                output.append(piece)
+            case .italic:
+                flush()
+                var italicBase = base
+                italicBase[.font] = italicFont(baseFontSize(base))
+                let piece = NSMutableAttributedString()
+                appendInline(String(inner.dropFirst().dropLast()), base: italicBase, linkColor: linkColor, to: piece)
+                output.append(piece)
+            case .link:
+                flush()
+                let raw = String(inner)
+                let title = linkTitle(in: raw) ?? raw
+                var linkBase = base
+                linkBase[.foregroundColor] = linkColor
+                linkBase[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                if let url = linkURL(in: raw) {
+                    linkBase[.link] = url
+                }
+                output.append(NSAttributedString(string: title, attributes: linkBase))
+            }
+
+            cursor = hit.end
+        }
+
+        pending += ns.substring(from: cursor)
+        flush()
+    }
+
+    /// Finds the earliest inline marker at or after `from`.
+    private static func nextMarker(in ns: NSString, from: Int) -> MarkerHit? {
+        guard from < ns.length else { return nil }
+        let searchRange = NSRange(location: from, length: ns.length - from)
+        var candidates: [MarkerHit] = []
+
+        func find(_ needle: String, in range: NSRange) -> NSRange? {
+            let result = ns.range(of: needle, options: .literal, range: range)
+            return result.location == NSNotFound ? nil : result
+        }
+
+        if let open = find("`", in: searchRange),
+           let close = find("`", in: NSRange(location: open.location + 1, length: ns.length - open.location - 1)) {
+            candidates.append(MarkerHit(marker: .code, location: open.location, length: close.upperBound - open.location))
+        }
+
+        if let open = find("**", in: searchRange),
+           let close = find("**", in: NSRange(location: open.location + 2, length: ns.length - open.location - 2)) {
+            candidates.append(MarkerHit(marker: .bold, location: open.location, length: close.upperBound - open.location))
+        }
+
+        if let open = find("~~", in: searchRange),
+           let close = find("~~", in: NSRange(location: open.location + 2, length: ns.length - open.location - 2)) {
+            candidates.append(MarkerHit(marker: .strike, location: open.location, length: close.upperBound - open.location))
+        }
+
+        if let open = find("*", in: searchRange), open.location + 1 < ns.length, ns.character(at: open.location + 1) != 42,
+           let close = find("*", in: NSRange(location: open.location + 1, length: ns.length - open.location - 1)) {
+            candidates.append(MarkerHit(marker: .italic, location: open.location, length: close.upperBound - open.location))
+        }
+
+        if let open = find("[", in: searchRange),
+           let close = find("]", in: NSRange(location: open.location + 1, length: ns.length - open.location - 1)) {
+            let parenStart = close.location + 1
+            if parenStart < ns.length, ns.character(at: parenStart) == 40,
+               let end = find(")", in: NSRange(location: parenStart + 1, length: ns.length - parenStart - 1)) {
+                candidates.append(MarkerHit(marker: .link, location: open.location, length: end.upperBound - open.location))
+            }
+        }
+
+        return candidates.min { lhs, rhs in
+            if lhs.location == rhs.location { return lhs.marker.rawValue < rhs.marker.rawValue }
+            return lhs.location < rhs.location
+        }
+    }
+
+    private static func linkTitle(in raw: String) -> String? {
+        guard let open = raw.firstIndex(of: "["), let close = raw.range(of: "](") else { return nil }
+        let title = String(raw[raw.index(after: open)..<close.lowerBound])
+        return title.isEmpty ? nil : title
+    }
+
+    private static func linkURL(in raw: String) -> URL? {
+        guard let open = raw.range(of: "]("),
+              let close = raw.range(of: ")", options: .backwards) else { return nil }
+        let target = String(raw[open.upperBound..<close.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: target),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme) else { return nil }
+        return url
+    }
+
+    private static func baseFontSize(_ attributes: [NSAttributedString.Key: Any]) -> CGFloat {
+        if let font = attributes[.font] as? NSFont { return font.pointSize }
+        return NSFont.systemFont(ofSize: 13).pointSize
+    }
+
+    private static func italicFont(_ size: CGFloat) -> NSFont {
+        let descriptor = NSFont.systemFont(ofSize: size).fontDescriptor.withSymbolicTraits(.italic)
+        return NSFont(descriptor: descriptor, size: size) ?? NSFont.systemFont(ofSize: size)
+    }
+
+    private static var codeBackgroundColor: NSColor {
+        if let asset = NSColor(named: "vNotesCodeBackground") { return asset }
+        return NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return isDark
+                ? NSColor.white.withAlphaComponent(0.08)
+                : NSColor.black.withAlphaComponent(0.06)
+        }
+    }
+}
+
+/// The document type scale, anchored to Apple's text styles at a 13 pt body.
+///
+/// At the default 13 pt body this gives H1 26, H2 22, H3 17, H4 15, and
+/// H5/H6 13. Other body sizes scale the same ratios, and nothing falls below
+/// 10 pt. [HIG Typography]
+private enum MarkdownTypeScale {
+    private static let headingRatios: [CGFloat] = [
+        26.0 / 13.0, // Large Title
+        22.0 / 13.0, // Title 1
+        17.0 / 13.0, // Title 2
+        15.0 / 13.0, // Title 3
+        13.0 / 13.0, // Headline
+        13.0 / 13.0  // Headline
+    ]
+
+    static func headingSize(level: Int, basePointSize: CGFloat) -> CGFloat {
+        let index = min(max(level, 1), headingRatios.count) - 1
+        return max(10, (basePointSize * headingRatios[index]).rounded())
+    }
+
+    static func codeSize(basePointSize: CGFloat) -> CGFloat {
+        max(10, basePointSize - 1)
+    }
+
+    static func codeLabelSize(basePointSize: CGFloat) -> CGFloat {
+        max(10, min(11, basePointSize - 4))
+    }
+}

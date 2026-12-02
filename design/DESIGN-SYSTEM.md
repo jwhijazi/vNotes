@@ -1,0 +1,284 @@
+# vNotes design system
+
+One page that says which token to use when. Every screen uses tokens, never
+raw values. Change a value here and the whole app follows.
+
+Design rules from `mac-design`. This page adds only what the app sets itself.
+
+## Appearance
+
+`Sources/vNotesKit/Models/Appearance.swift` holds the whole theme.
+
+| Token | Use when |
+|---|---|
+| `Appearance.system` | The person wants vNotes to follow the Mac. The default. |
+| `Appearance.light` | The person pinned vNotes to the light palette. |
+| `Appearance.dark` | The person pinned vNotes to the dark palette. |
+| `AccentChoice.system` | Follows the Mac accent. The default. |
+| `AccentChoice.plum` | Deep violet brand accent. |
+| `AccentChoice.garnet` | Muted wine brand accent, distinct from destructive red. |
+| `ThemeStore.accent` | The current accent. Setting it persists and repaints. |
+| `ThemeStore.shared` | Reading or writing the saved choice. One store, shared by every window. |
+| `ThemeStore.appearance` | The current choice. Setting it persists and repaints the app. |
+| `.applyAppearance(_:)` | On a scene, to force the saved choice. |
+| `.themed()` | On a scene, to tint it with the app accent. |
+| `Palette.accent` | Selection, links, caret, focus, active sidebar icon, drop target, read-aloud. Never a raw accent color. |
+| `Palette.onAccent` | Text and symbols on an accent fill. Computed from the accent; never a fixed white. |
+| `Palette.accentText` | Accent-colored text. Computed for contrast; deep shade in light, light shade in dark. |
+
+The appearance lives in `UserDefaults` under `vnotes.appearance`; the accent
+under `vnotes.accent`. Both are read before the first window draws, so a
+relaunch comes up with the chosen palette and accent.
+
+System follows the Mac. Light and Dark pin the app to one palette; the Mac can
+still change and vNotes stays put.
+
+No theme palettes. Purple and Garnet are accents, not appearances; they never
+change the window, sidebar, editor, or text background. One accent at a time.
+
+## Color
+
+The app keeps Apple's look. Almost everything is a system semantic color:
+
+| Need | Use |
+|---|---|
+| Text | `.primary`, `.secondary`, `.tertiary` |
+| Backgrounds | `Color(nsColor: .windowBackgroundColor)`, `.textBackgroundColor` |
+| Label text | `Color(nsColor: .labelColor)` |
+| Selection text | `Palette.onAccent` |
+| Accent | `Palette.accent` |
+
+Never hard-code a hex color. Never redefine a semantic color. A custom
+surface in its neutral state is slightly translucent so it picks up the
+desktop tint; a colored state is opaque.
+
+### Accent
+
+- One accent at a time; the system accent is the default. `ThemeStore.accent`
+  persists the choice in `vnotes.accent`.
+- Accent is for meaning only: selection, links, caret, focus, active sidebar
+  icon, drop target, read-aloud. Never a quote bar, code fill, or background.
+- `onAccent` is computed from luminance; `accentText` meets 4.5:1 against the
+  current background. Neither is a fixed white.
+- SwiftUI views read `Palette.accent` and `Palette.accentText`. AppKit views
+  read `Palette.accentNSColor` and `AccentColor.text(for:isDark:)`, so the
+  editor caret and Markdown links follow the same accent.
+- Red is destructive or error. A brand Garnet stays clearly distinct from
+  destructive red and is never a status color.
+- A brand accent ships light, dark, and Increase Contrast variants, with System
+  as the default choice.
+
+### The one exception
+
+`NoteInspectorView` reads `@Environment(\.colorScheme)` for its card fill. That
+environment follows the saved appearance, so the branch stays correct in every
+palette.
+
+## Surfaces
+
+| Token | Use |
+|---|---|
+| `Palette.accent.opacity(0.12)` | Drop target and tag chip fills. |
+| `Color.white.opacity(0.06)` / `Color.black.opacity(0.04)` | Inspector card fill, by palette. |
+| `.regularMaterial` | The one floating material, on the sidebar search field. |
+| System material | Toolbar, sidebar, inspector, and sheets. No custom background behind them. |
+
+The toolbar has no custom background. Let the system material show; on macOS 26
+it is Liquid Glass, on macOS 15 it is the standard material. Never glass on
+content.
+
+## Radius
+
+| Token | Use |
+|---|---|
+| 8 | Search field, drop target, history clip. |
+| 10 | Inspector card. |
+
+Inner corners stay concentric: inner radius = outer radius - inset.
+
+## Spacing
+
+4 pt grid. 20 pt window margins, 8 pt between related controls, 20 pt between
+groups, 32 pt between sections.
+
+## Type
+
+macOS text styles only. Large Title 26, Title 22/17/15, Headline 13 bold,
+Body 13, Callout 12, Subheadline 11, Caption 10. Nothing under 10 pt. No custom
+font. Document headings map to this scale; never a raw multiple of body size.
+
+## Reading surface
+
+| Token | Use |
+|---|---|
+| 680–720 pt | Prose measure. Full width stays available for tables and code. |
+| 3 pt | Extra leading in the source editor. |
+| Markdown blank line | Paragraph and heading separation in the preview. |
+| `NSColor.tertiaryLabelColor` | Quote bar and other neutral syntax marks. |
+| `vNotesCodeBackground` | Code block fill. Never the accent. |
+
+The accent stays on links, selection, and focus. Quote bars and code blocks are
+neutral surfaces. Settings > Editor > Use a comfortable reading width turns the
+measure off for large tables and code.
+
+## Source editor
+
+`MarkdownStyler` changes attributes only. The string, undo, find, and copy stay
+plain text. It skips marked text (IME) and restyles when the text, font, accent,
+or `useMarkdownStyling` changes.
+
+| Token | Use |
+|---|---|
+| `useMarkdownStyling` | Settings > Editor toggle. Default on, saved in `vnotes.markdownStyling`. |
+| `.tertiaryLabelColor` | Markdown markers, fences, list markers, and rules. |
+| Bold base font | Heading text, at the same point size as body. |
+| `AccentColor.text(for:isDark:)` | Link titles, underlined. |
+| Monospaced base font | Inline code and fenced code. |
+| 6–8% label background | Inline code fill. |
+| `.secondaryLabelColor` | Blockquote text. |
+
+No rainbow syntax. One accent, one muted marker color, and the person's own
+type size.
+
+## Search
+
+| Token | Use |
+|---|---|
+| `.primary` | Result title. |
+| `.secondary` | Snippet base and line number. |
+| `Palette.accentText` + bold | Matched term in a snippet. |
+
+The toolbar subtitle is always present: the current folder, `#tag`, All Notes, or
+the search result count.
+
+## Preview and links
+
+`MarkdownPreviewTextView` is a read-only `NSTextView`. `MarkdownRenderer` sets
+the `.link` attribute for http, https, and mailto, so links open in the browser.
+The preview keeps the same reading measure and 3 pt leading as the editor.
+
+`LinkPreviewCard` is the hover card:
+
+| Token | Use |
+|---|---|
+| 360 pt | Card width, with 16 pt padding. |
+| 56 pt | Thumbnail: `og:image`, else the accent globe. |
+| `.headline` / `.callout` / `.caption` | Title, description, site, and URL. |
+| `.bordered` | Open Link button. |
+| `LinkPreviewLoader` | Loading, loaded, unsupported, or failed. |
+
+The fetch is HTTPS only, ephemeral, cookie-free, 8 s, 1 MB, and caches 40
+previews. It starts after 0.35 s over the link and never executes HTML. HTTP
+links get an insecure-link message instead.
+
+## Settings
+
+Five tabs, each one grouped `Form`, 520 pt wide:
+
+| Tab | Holds | Symbol |
+|---|---|---|
+| General | Status bar, library, saving, restore defaults | `gearshape` |
+| Appearance | System / Light / Dark, Accent (System, Plum, Garnet) | `paintpalette` |
+| Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
+| Speech | Voice model, voice, speed | `waveform` |
+| Shortcuts | Every key command | `keyboard` |
+
+Rules that apply to every tab:
+
+- Settings apply at once. No Save, Apply, or Cancel.
+- The window reopens on the tab the person last used (`vNotes.settingsTab`).
+- Two to five choices are radio buttons; beyond that a menu `Picker`.
+- Help text goes in the section footer, never in a row label.
+- A label says what the setting does, as a statement.
+- Trailing values line up. Use `LabeledContent`.
+- No control has a focus ring when the window opens.
+
+## Sidebar
+
+The sidebar is a `List` with `.listStyle(.sidebar)`. Three sections: Folders,
+Tags, Notes. One navigation level, at most two filter levels.
+
+| Row | Use |
+|---|---|
+| `filterRow(title:systemImage:count:…)` | Folders and tags. A 16 pt icon, the label, and the count on the trailing edge. |
+| `noteRow(_:)` | Notes in the current filter. |
+| `settingsRow` | The gear row pinned at the bottom of the sidebar. |
+
+Rules:
+
+- The Settings row sits in `.safeAreaInset(edge: .bottom)` so it stays put
+  while the list scrolls, below a `Divider`.
+- A borderless button inherits the scene tint, which colors it with the
+  accent. The Settings row sets its colors explicitly:
+  `Color(nsColor: .secondaryLabelColor)` for the icon and
+  `Color(nsColor: .labelColor)` for the label.
+- Every row carries an accessibility name and a `.help` string. VoiceOver
+  reads the row name; the tooltip is the same string.
+- The count is `.monospacedDigit()` so the column does not jitter.
+- Note rows show the title, folder, and one trailing edited date. On hover the
+  date yields to the ••• menu; never stack an excerpt, folder, and date.
+- Active filter icons use `Palette.accent`; inactive icons use `.secondary`.
+- The `List` owns selection, keyboard navigation, and VoiceOver. System keeps
+  the native selection pill; Plum and Garnet fill the selected note row with
+  `Palette.accent`.
+
+## Empty states
+
+Use `ContentUnavailableView` (or a pane's equivalent) with one action and the
+shared `EmptyStateBadge`: a 48 pt circle at 12% accent with a 22 pt monochrome
+symbol in the accent's text shade. The badge is decorative; the action keeps the
+accent. No entrance animation.
+
+## Motion
+
+System transitions only. No custom animation in the app. SwiftUI honors
+Reduce Motion on its own. A new animation needs a named token and a Reduce
+Motion check before it lands. The speaking ring and the sidebar waveform are
+the documented exceptions; both hold still when Reduce Motion is on.
+
+## Speech
+
+The voice is Kokoro-82M running on CoreML. The models live in Application
+Support, not in the app bundle, so the shipped app stays small.
+
+| Token | Use |
+|---|---|
+| `SpeechService.shared` | The one speech service. It owns the engine and the player. |
+| `SpeechService.State` | What it is doing: `notInstalled`, `downloading`, `preparing`, `speaking`, `ready`, `failed`. |
+| `SpeechVoiceCatalog.all` | The 28 voices, in the order they appear in Settings. |
+| `SpeechVoiceCatalog.defaultVoiceID` | `af_heart`. |
+| `MarkdownSpeech.prose(from:)` | Turns note Markdown into prose. The syntax is removed, the words stay. |
+| `KokoroBridge` | The only file that imports `KokoroCoreML`. Everything else goes through it. |
+
+Rules:
+
+- The read-aloud button sits in the detail column's toolbar, over the column
+  it acts on. The same action sits in a note's sidebar menu under the name
+  Read Aloud, and reads that note even when it is not the open one. While that
+  note is being read, the item reads Stop Reading.
+- The button is disabled only when no note is open. It is never disabled for a
+  missing voice model.
+- The button shows `speaker.wave.2` when idle, `stop.fill` while speaking, and
+  `speaker.slash` when the voice model is missing.
+- A missing voice model adds a small accent badge (`arrow.down.circle.fill`)
+  to the button's top-right corner, and the tooltip says the model downloads
+  in Settings. Clicking the button opens Settings on the Speech tab, so the
+  button never dead-ends.
+- Markdown is stripped before the text reaches the voice. A reader should not
+  hear "asterisk asterisk".
+- While the note is read, the note body gets a soft accent ring (`SpeakingGlow`
+  in `ContentView`) and the note's sidebar row swaps its document icon for an
+  accent `waveform`. Both mark the same thing: this is the note being read.
+- The ring breathes on a 1.6 s cycle and the waveform uses the variable-color
+  symbol effect. With Reduce Motion on, the ring holds a steady brightness and
+  the waveform stops animating.
+- Fenced code blocks are skipped. Code read aloud is noise.
+- The models are about 100 MB. The download happens in Settings, never
+  silently, and the person can remove them again.
+
+## Icon
+
+The app icon is drawn by `Sources/vnotes-icon`. SF Symbols only in the UI,
+monochrome, each with a `.help` and an accessibility label. Icon-only
+controls get a 20 × 20 pt minimum hit area. Brand color belongs in the app
+icon, the About panel, and the shared empty-state badge, never in chrome.

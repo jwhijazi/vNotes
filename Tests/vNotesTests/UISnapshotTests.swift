@@ -1,0 +1,645 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import vNotesKit
+
+/// Snapshot windows always render as the active, key window, even when the
+/// test runner is in the background.
+@MainActor
+private final class SnapshotWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+}
+
+/// Captures the real app window, titlebar and toolbar included, in light and
+/// dark mode. The window is rendered offscreen, so no screen recording
+/// permission is needed.
+@MainActor
+final class UISnapshotTests: XCTestCase {
+    private var temporaryRoot: URL!
+    private var settingsTabWasSet = false
+    private var previousSettingsTab: String?
+    private var previousAppearance: NSAppearance?
+    private var previousAccent: AccentChoice!
+    private var previousPreferences: PreferenceSnapshot!
+
+    private let mainSize = NSSize(width: 1000, height: 628)
+    private let minimumSize = NSSize(width: 900, height: 448)
+    private let settingsTabKey = "vNotes.settingsTab"
+
+    private struct PreferenceSnapshot {
+        let fontSize: Double
+        let monospaced: Bool
+        let markdownStyling: Bool
+        let comfortableReadingWidth: Bool
+        let autosaveEnabled: Bool
+        let autosaveDelay: Double
+        let showWordCount: Bool
+        let snapshotInterval: Double
+    }
+
+    private struct SnapshotLibrary {
+        let store: NoteStore
+        let work: NoteFolder
+        let empty: NoteFolder
+        let primary: NoteDocument
+        let secondary: NoteDocument
+        let third: NoteDocument
+    }
+
+    private enum SnapshotAppearance: String, CaseIterable {
+        case light
+        case dark
+
+        var name: NSAppearance.Name {
+            self == .light ? .aqua : .darkAqua
+        }
+
+        var colorScheme: ColorScheme {
+            self == .dark ? .dark : .light
+        }
+    }
+
+    override func setUp() async throws {
+        // Never touch the real library while rendering snapshots.
+        temporaryRoot = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("vNotesSnapshots-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: temporaryRoot, withIntermediateDirectories: true)
+
+        // Snapshots review the default typography and status bar, not whatever
+        // the person running the tests has chosen.
+        let prefs = Preferences.shared
+        previousPreferences = PreferenceSnapshot(
+            fontSize: prefs.fontSize,
+            monospaced: prefs.useMonospacedFont,
+            markdownStyling: prefs.useMarkdownStyling,
+            comfortableReadingWidth: prefs.useComfortableReadingWidth,
+            autosaveEnabled: prefs.autosaveEnabled,
+            autosaveDelay: prefs.autosaveDelay,
+            showWordCount: prefs.showWordCount,
+            snapshotInterval: prefs.snapshotInterval
+        )
+        prefs.resetToDefaults()
+
+        settingsTabWasSet = UserDefaults.standard.object(forKey: settingsTabKey) != nil
+        previousSettingsTab = UserDefaults.standard.string(forKey: settingsTabKey)
+        previousAccent = ThemeStore.shared.accent
+        ThemeStore.shared.accent = .system
+
+        let app = NSApplication.shared
+        previousAppearance = app.appearance
+        app.setActivationPolicy(.regular)
+        app.finishLaunching()
+        app.activate(ignoringOtherApps: true)
+    }
+
+    override func tearDown() async throws {
+        if let previousSettingsTab, settingsTabWasSet {
+            UserDefaults.standard.set(previousSettingsTab, forKey: settingsTabKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: settingsTabKey)
+        }
+        NSApp.appearance = previousAppearance
+        if let previousAccent {
+            ThemeStore.shared.accent = previousAccent
+        }
+        if let previousPreferences {
+            let prefs = Preferences.shared
+            prefs.fontSize = previousPreferences.fontSize
+            prefs.useMonospacedFont = previousPreferences.monospaced
+            prefs.useMarkdownStyling = previousPreferences.markdownStyling
+            prefs.useComfortableReadingWidth = previousPreferences.comfortableReadingWidth
+            prefs.autosaveEnabled = previousPreferences.autosaveEnabled
+            prefs.autosaveDelay = previousPreferences.autosaveDelay
+            prefs.showWordCount = previousPreferences.showWordCount
+            prefs.snapshotInterval = previousPreferences.snapshotInterval
+        }
+        try? FileManager.default.removeItem(at: temporaryRoot)
+    }
+
+    // MARK: - Surfaces
+
+    func testEditorLightAndDark() throws {
+        let store = try makeLibrary().store
+        try captureBoth(contentView(store, inspector: false),
+                         size: mainSize,
+                         named: "ui-editor")
+    }
+
+    func testWideReadingWidthLightAndDark() throws {
+        let store = try makeLibrary().store
+        try captureBoth(contentView(store, inspector: false),
+                         size: NSSize(width: 1400, height: 800),
+                         named: "ui-wide-reading")
+    }
+
+    func testWideFullWidthLightAndDark() throws {
+        let store = try makeLibrary().store
+        Preferences.shared.useComfortableReadingWidth = false
+        try captureBoth(contentView(store, inspector: false),
+                         size: NSSize(width: 1400, height: 800),
+                         named: "ui-wide-full-width")
+    }
+
+    func testPlumAccentLightAndDark() throws {
+        ThemeStore.shared.accent = .plum
+        defer { ThemeStore.shared.accent = .system }
+        let store = try makeLibrary().store
+        try captureBoth(contentView(store, inspector: false),
+                         size: mainSize,
+                         named: "ui-accent-plum")
+    }
+
+    func testGarnetAccentLightAndDark() throws {
+        ThemeStore.shared.accent = .garnet
+        defer { ThemeStore.shared.accent = .system }
+        let store = try makeLibrary().store
+        try captureBoth(contentView(store, inspector: false),
+                         size: mainSize,
+                         named: "ui-accent-garnet")
+    }
+
+    func testInspectorLightAndDark() throws {
+        let store = try makeLibrary().store
+        try captureBoth(contentView(store, inspector: true),
+                         size: mainSize,
+                         named: "ui-inspector")
+    }
+
+    func testInspectorPaneLightAndDark() throws {
+        let library = try makeLibrary()
+        let view = NoteInspectorView().environmentObject(library.store)
+        try captureBoth(view,
+                         size: NSSize(width: 280, height: 500),
+                         named: "ui-inspector-pane",
+                         styleMask: [.titled, .closable])
+    }
+
+    func testSidebarFiltersLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.selectedFolder = nil
+        library.store.selectedTag = nil
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-sidebar-filters")
+    }
+
+    func testFolderFilterLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.selectedFolder = library.work.url
+        library.store.selectedTag = nil
+        if let url = library.secondary.fileURL {
+            library.store.open(urls: [url], focusEditor: false)
+        }
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-folder-filter")
+    }
+
+    func testTagFilterLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.selectedTag = "urgent"
+        library.store.selectedFolder = nil
+        if let url = library.primary.fileURL {
+            library.store.open(urls: [url], focusEditor: false)
+        }
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-tag-filter")
+    }
+
+    func testSelectedNoteLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.selectedFolder = nil
+        library.store.selectedTag = nil
+        if let url = library.secondary.fileURL {
+            library.store.open(urls: [url], focusEditor: false)
+        }
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-selected-note")
+    }
+
+    func testEmptyLibraryLightAndDark() throws {
+        let store = makeStore()
+        try captureBoth(contentView(store, inspector: true),
+                         size: mainSize,
+                         named: "ui-empty-library")
+    }
+
+    func testPlumEmptyStateLightAndDark() throws {
+        ThemeStore.shared.accent = .plum
+        defer { ThemeStore.shared.accent = .system }
+        let store = makeStore()
+        try captureBoth(contentView(store, inspector: true),
+                         size: mainSize,
+                         named: "ui-accent-plum-empty")
+    }
+
+    func testEmptyFilterLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.selectedFolder = library.empty.url
+        library.store.selectedTag = nil
+        library.store.closeCurrentNote()
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-empty-filter")
+    }
+
+    func testSearchResultsLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.searchQuery = "release"
+        library.store.performSearch()
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-search-results")
+    }
+
+    func testSearchNoResultsLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.searchQuery = "no such text anywhere"
+        library.store.performSearch()
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-search-no-results")
+    }
+
+    func testPreviewLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.isPreviewEnabled = true
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-preview")
+    }
+
+    func testWidePreviewLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.isPreviewEnabled = true
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: NSSize(width: 1400, height: 800),
+                         named: "ui-wide-preview")
+    }
+
+    func testLinkPreviewCardLightAndDark() throws {
+        let url = URL(string: "https://example.com")!
+        let preview = LinkPreview(
+            url: url,
+            title: "Example Domain",
+            description: "This domain is for use in illustrative examples in documents. You may use it without prior coordination.",
+            siteName: "Example",
+            imageURL: nil
+        )
+        try captureBoth(LinkPreviewCard(url: url, preview: preview),
+                         size: NSSize(width: 392, height: 240),
+                         named: "ui-link-preview")
+    }
+
+    func testPlumPreviewLightAndDark() throws {
+        ThemeStore.shared.accent = .plum
+        defer { ThemeStore.shared.accent = .system }
+        let library = try makeLibrary()
+        library.store.isPreviewEnabled = true
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-accent-plum-preview")
+    }
+
+    func testFindBarLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.editor.suppressFindFocusOnAppear = true
+        library.store.editor.findVisible = true
+        library.store.editor.findQuery = "release"
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-find-bar")
+    }
+
+    func testHistoryLightAndDark() throws {
+        let library = try makeLibrary()
+        let document = library.primary
+        let now = Date()
+        let older = "An earlier draft of the weekly plan."
+        let newer = "A later draft, with the release checklist attached."
+
+        var recorded: [Snapshot] = []
+        for (index, text) in [older, newer].enumerated() {
+            if index > 0 { Thread.sleep(forTimeInterval: 0.02) }
+            guard let snapshot = SnapshotStore.record(text: text,
+                                                      for: document.id,
+                                                      in: library.store.library.historyURL,
+                                                      minInterval: 0) else {
+                XCTFail("Could not record a history snapshot")
+                return
+            }
+            recorded.append(snapshot)
+        }
+        for (index, snapshot) in recorded.enumerated() {
+            let date = now.addingTimeInterval(TimeInterval(-(recorded.count - index) * 60))
+            try? FileManager.default.setAttributes([.modificationDate: date],
+                                                   ofItemAtPath: snapshot.url.path)
+        }
+
+        let first = library.store.snapshots(for: document).first
+        let view = HistoryView(document: document, initialSelection: first)
+            .environmentObject(library.store)
+        try captureBoth(view,
+                         size: NSSize(width: 640, height: 420),
+                         named: "ui-history",
+                         styleMask: [.titled, .closable])
+    }
+
+    func testSettingsGeneralLightAndDark() throws {
+        try captureSettings(tab: "general", size: NSSize(width: 520, height: 610))
+    }
+
+    func testSettingsAppearanceLightAndDark() throws {
+        try captureSettings(tab: "appearance", size: NSSize(width: 520, height: 450))
+    }
+
+    func testSettingsEditorLightAndDark() throws {
+        try captureSettings(tab: "editor", size: NSSize(width: 520, height: 410))
+    }
+
+    func testSettingsShortcutsLightAndDark() throws {
+        try captureSettings(tab: "shortcuts", size: NSSize(width: 520, height: 700))
+    }
+
+    func testMinimumWidthLightAndDark() throws {
+        let library = try makeLibrary()
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: minimumSize,
+                         named: "ui-minimum-width")
+    }
+
+    // MARK: - Library setup
+
+    private let sample = """
+    # Weekly plan
+
+    A short **Markdown** note with `inline code`, [the docs](https://example.com), and a list:
+
+    - Ship the vNotes 1.0 build
+    - Write the release notes
+    - Test the disk image
+
+    > Remember to tag the release before pushing.
+    """
+
+    private let checklist = """
+    # Release checklist
+
+    - Build the app
+    - Sign the disk image
+    - Publish the release notes
+    - Tag the release in git
+    """
+
+    private let reading = """
+    # Reading list
+
+    Ideas for the next design pass:
+
+    1. Sidebar density
+    2. Toolbar grouping
+    3. Keyboard flow
+    """
+
+    private func contentView(_ store: NoteStore, inspector: Bool) -> some View {
+        ContentView(snapshotMode: true, inspectorVisible: inspector)
+            .environmentObject(store)
+            .themed()
+    }
+
+    private func makeStore() -> NoteStore {
+        NoteStore(library: LibraryStore(rootURL: temporaryRoot))
+    }
+
+    @discardableResult
+    private func addNote(_ store: NoteStore,
+                         title: String,
+                         content: String,
+                         folder: URL? = nil,
+                         tags: [String] = []) throws -> NoteDocument {
+        store.newNote(in: folder)
+        let document = try XCTUnwrap(store.currentDocument)
+        store.rename(document, to: title)
+        document.content = content
+        store.save(document)
+        for tag in tags {
+            store.addTag(tag, to: document)
+        }
+        return document
+    }
+
+    private func makeLibrary() throws -> SnapshotLibrary {
+        let store = makeStore()
+        let work = try XCTUnwrap(store.createFolder(named: "Work"))
+        _ = try XCTUnwrap(store.createFolder(named: "Empty"))
+
+        // Oldest first: the sidebar sorts newest first.
+        let third = try addNote(store,
+                                title: "Reading list",
+                                content: reading,
+                                tags: ["research"])
+        let secondary = try addNote(store,
+                                    title: "Release checklist",
+                                    content: checklist,
+                                    folder: work.url,
+                                    tags: ["urgent", "weekly"])
+        let primary = try addNote(store,
+                                  title: "Weekly plan",
+                                  content: sample,
+                                  tags: ["urgent", "weekly"])
+        store.selectedFolder = nil
+        store.selectedTag = nil
+        store.statusMessage = ""
+        let actualWork = try XCTUnwrap(store.folders().first { $0.name == "Work" })
+        let actualEmpty = try XCTUnwrap(store.folders().first { $0.name == "Empty" })
+        return SnapshotLibrary(store: store,
+                               work: actualWork,
+                               empty: actualEmpty,
+                               primary: primary,
+                               secondary: secondary,
+                               third: third)
+    }
+
+    /// Settings uses the real view. The test runner is not the active
+    /// application, so AppKit can flatten the selected tab's glass pill in the
+    /// captured image; the form content and tab heights are still reviewed, and
+    /// the real Settings window is checked in the running app.
+    private func captureSettings(tab: String, size: NSSize) throws {
+        let previous = UserDefaults.standard.string(forKey: settingsTabKey)
+        UserDefaults.standard.set(tab, forKey: settingsTabKey)
+        defer {
+            if let previous, settingsTabWasSet {
+                UserDefaults.standard.set(previous, forKey: settingsTabKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: settingsTabKey)
+            }
+        }
+
+        let store = makeStore()
+        try captureBoth(PreferencesView().environmentObject(store).themed(),
+                         size: size,
+                         named: "ui-settings-\(tab)",
+                         title: "Settings",
+                         styleMask: [.titled, .closable])
+    }
+
+    // MARK: - Capture helpers
+
+    private func captureBoth(_ view: some View,
+                             size: NSSize,
+                             named name: String,
+                             title: String? = nil,
+                             styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable]) throws {
+        for appearance in SnapshotAppearance.allCases {
+            let image = try capture(view,
+                                    size: size,
+                                    appearance: appearance,
+                                    title: title,
+                                    styleMask: styleMask)
+            let url = try write(image, named: "\(name)-\(appearance.rawValue)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    private func capture(_ view: some View,
+                         size: NSSize,
+                         appearance: SnapshotAppearance,
+                         title: String? = nil,
+                         styleMask: NSWindow.StyleMask) throws -> NSImage {
+        let root = view
+            .environment(\.colorScheme, appearance.colorScheme)
+            .preferredColorScheme(appearance.colorScheme)
+        let hosting = NSHostingView(rootView: root)
+
+        let window = SnapshotWindow(contentRect: NSRect(origin: .zero, size: size),
+                                    styleMask: styleMask,
+                                    backing: .buffered,
+                                    defer: false)
+        window.isReleasedWhenClosed = false
+        window.title = title ?? ""
+        window.contentView = hosting
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.autoresizingMask = [.width, .height]
+        window.toolbarStyle = .unified
+        NSApp.appearance = NSAppearance(named: appearance.name)
+        window.appearance = NSAppearance(named: appearance.name)
+        hosting.appearance = NSAppearance(named: appearance.name)
+        applyAppearance(NSAppearance(named: appearance.name), to: hosting)
+
+        NSApp.activate(ignoringOtherApps: true)
+        _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
+        window.makeKeyAndOrderFront(nil)
+        window.makeKey()
+        window.orderFrontRegardless()
+
+        hosting.layoutSubtreeIfNeeded()
+        applyAppearance(NSAppearance(named: appearance.name), to: hosting)
+        forceLegacyScrollers(in: hosting)
+        window.displayIfNeeded()
+        hosting.layoutSubtreeIfNeeded()
+        applyAppearance(NSAppearance(named: appearance.name), to: hosting)
+        forceLegacyScrollers(in: hosting)
+        window.makeFirstResponder(nil)
+        window.displayIfNeeded()
+
+        // The test runner is not the active app, so AppKit would otherwise draw
+        // inactive traffic lights and gray title text. These SPI calls only
+        // change the window's appearance; the window itself is still real.
+        for selector in ["acquireKeyAppearance", "acquireMainAppearance"] {
+            let name = NSSelectorFromString(selector)
+            if window.responds(to: name) {
+                window.perform(name)
+            }
+        }
+        window.displayIfNeeded()
+
+        defer {
+            window.orderOut(nil)
+            window.close()
+        }
+
+        window.display()
+        Thread.sleep(forTimeInterval: 0.08)
+        if let frameView = window.contentView?.superview {
+            applyAppearance(NSAppearance(named: appearance.name), to: frameView)
+            frameView.displayIfNeeded()
+        }
+        if let windowImage = screenCapture(window: window) {
+            return windowImage
+        }
+
+        let frameView = window.contentView?.superview ?? hosting
+        frameView.layoutSubtreeIfNeeded()
+        frameView.displayIfNeeded()
+        let image = NSImage(size: frameView.bounds.size)
+        if let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) {
+            frameView.cacheDisplay(in: frameView.bounds, to: rep)
+            image.addRepresentation(rep)
+        }
+        return image
+    }
+
+    /// A real window-server capture keeps system glass and materials intact.
+    /// `screencapture` is a separate process, so it uses the permission the
+    /// terminal already has; the test process itself only needs read access to
+    /// the temporary PNG.
+    private func screenCapture(window: NSWindow) -> NSImage? {
+        let path = temporaryRoot
+            .appendingPathComponent("capture-\(UUID().uuidString).png")
+            .path
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        process.arguments = ["-x", "-o", "-l\(window.windowNumber)", path]
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        // Never spin the main run loop while waiting: SwiftUI would keep
+        // flushing updates and the sample task could wait forever.
+        if done.wait(timeout: .now() + 2) == .timedOut {
+            process.terminate()
+            return nil
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        return NSImage(contentsOfFile: path)
+    }
+
+    private func applyAppearance(_ appearance: NSAppearance?, to view: NSView) {
+        view.appearance = appearance
+        for subview in view.subviews {
+            applyAppearance(appearance, to: subview)
+        }
+    }
+
+    /// Legacy scrollers stay visible while the content can scroll, so the
+    /// review can catch stray or clipped scroll bars.
+    private func forceLegacyScrollers(in view: NSView) {
+        if let scrollView = view as? NSScrollView {
+            scrollView.scrollerStyle = .legacy
+        }
+        for subview in view.subviews {
+            forceLegacyScrollers(in: subview)
+        }
+    }
+
+    private func write(_ image: NSImage, named name: String) throws -> URL {
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "UISnapshot", code: 2)
+        }
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("build")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("\(name).png")
+        try png.write(to: url)
+        return url
+    }
+}

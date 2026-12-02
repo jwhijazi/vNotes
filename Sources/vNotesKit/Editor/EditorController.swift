@@ -1,0 +1,295 @@
+import AppKit
+import Combine
+
+/// Drives find/replace inside the `NSTextView` editor.
+@MainActor
+public final class EditorController: ObservableObject {
+    @Published public var findVisible = false
+    @Published public var findQuery = ""
+    @Published public var replaceQuery = ""
+    @Published public var caseSensitive = false
+    @Published public var wrapAround = true
+    @Published public var statusMessage = ""
+    @Published public var matchCount = 0
+    /// 1-based position of the selected match, or 0 when the selection is not a match.
+    @Published public var currentMatchIndex = 0
+    /// Bumped whenever the find bar should grab focus (e.g. Cmd-F pressed again).
+    @Published public var focusRequest = 0
+    /// Set when the bar is restored at launch, so it does not steal focus.
+    public var suppressFindFocusOnAppear = false
+
+    private weak var textView: NSTextView?
+    private var pendingMatch: (query: String, content: String, line: Int?)?
+    private var pendingFocus: (documentID: UUID, content: String)?
+    /// Where the caret was when the find bar opened. Typing a query searches
+    /// from here instead of walking forward with every keystroke.
+    private var findAnchor: Int?
+
+    public init() {}
+
+    /// Shows the find bar and moves focus into the search field.
+    public func showFindBar() {
+        findAnchor = textView?.selectedRange().location
+        findVisible = true
+        focusRequest += 1
+    }
+
+    /// Hides the find bar and hands focus back to the editor.
+    public func dismissFindBar() {
+        findVisible = false
+        statusMessage = ""
+        currentMatchIndex = 0
+        findAnchor = nil
+        if let textView, textView.window != nil {
+            textView.window?.makeFirstResponder(textView)
+        }
+    }
+
+    public func attach(_ textView: NSTextView) {
+        if self.textView !== textView {
+            self.textView = textView
+            refreshMatchCount()
+        }
+        applyPendingMatchIfPossible()
+        applyFocusIfPossible()
+    }
+
+    /// Moves focus into the editor after a new note or an explicit switch.
+    /// The request waits for the text view that belongs to this document.
+    public func requestFocus(for documentID: UUID, content: String) {
+        pendingFocus = (documentID, content)
+        applyFocusIfPossible()
+    }
+
+    public func detach(_ textView: NSTextView) {
+        if self.textView === textView { self.textView = nil }
+    }
+
+    // MARK: - Caret
+
+    /// Where the caret is in the editor, as an offset into the text.
+    ///
+    /// Returns 0 when no text view is attached, so reading from the start of
+    /// the note is the safe fallback.
+    public var caretOffset: Int {
+        textView?.selectedRange().location ?? 0
+    }
+
+    /// The text from the caret to the end of the note.
+    ///
+    /// Used to read a note from where the caret is. When the caret sits at the
+    /// end of the note there is nothing after it, so the whole note is
+    /// returned instead. That is the common case: a freshly opened note puts
+    /// the caret at the end.
+    public func textFromCaretToEnd() -> String {
+        guard let textView else { return "" }
+        let ns = textView.string as NSString
+        let start = min(caretOffset, ns.length)
+        if start >= ns.length {
+            return ns.substring(from: 0)
+        }
+        return ns.substring(from: start)
+    }
+
+    // MARK: - Find
+
+    public func findNext(forward: Bool = true) {
+        guard let textView, !findQuery.isEmpty else {
+            statusMessage = ""
+            matchCount = 0
+            currentMatchIndex = 0
+            return
+        }
+        let current = textView.selectedRange()
+        let start = forward ? NSMaxRange(current) : current.location
+        guard let range = searchRange(from: start, forward: forward) else {
+            matchCount = 0
+            currentMatchIndex = 0
+            return
+        }
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        refreshMatchCount()
+    }
+
+    public func findPrevious() { findNext(forward: false) }
+
+    public func updateQuery() {
+        statusMessage = ""
+        guard let textView, !findQuery.isEmpty else {
+            matchCount = 0
+            currentMatchIndex = 0
+            return
+        }
+        let length = (textView.string as NSString).length
+        let anchor = min(findAnchor ?? textView.selectedRange().location, length)
+        textView.setSelectedRange(NSRange(location: anchor, length: 0))
+        findNext(forward: true)
+    }
+
+    public func replaceCurrent() {
+        guard let textView, !findQuery.isEmpty else { return }
+        let selection = textView.selectedRange()
+        let ns = textView.string as NSString
+        let selectedText = ns.substring(with: selection)
+        let selectionMatches = caseSensitive
+            ? selectedText == findQuery
+            : selectedText.caseInsensitiveCompare(findQuery) == .orderedSame
+        if selectionMatches, selection.length > 0 {
+            replace(in: selection, with: replaceQuery, in: textView)
+        } else {
+            guard let range = searchRange(from: selection.location, forward: true) else {
+                matchCount = 0
+                currentMatchIndex = 0
+                return
+            }
+            replace(in: range, with: replaceQuery, in: textView)
+        }
+        // Continue at the next match, like the native find bar does.
+        findNext(forward: true)
+        statusMessage = "Replaced"
+    }
+
+    public func replaceAll() {
+        guard let textView, !findQuery.isEmpty else { return }
+        let ns = textView.string as NSString
+        let options: NSString.CompareOptions = caseSensitive ? [.literal] : [.caseInsensitive, .literal]
+        let matches = ns.range(of: findQuery, options: options)
+        guard matches.location != NSNotFound else {
+            statusMessage = "No matches"
+            return
+        }
+        var occurrences: [NSRange] = []
+        var search = NSRange(location: 0, length: ns.length)
+        while search.length > 0 {
+            let found = ns.range(of: findQuery, options: options, range: search)
+            if found.location == NSNotFound { break }
+            occurrences.append(found)
+            let next = NSRange(location: found.location + found.length, length: ns.length - (found.location + found.length))
+            search = next
+        }
+        guard !occurrences.isEmpty else { return }
+
+        let storage = textView.textStorage
+        storage?.beginEditing()
+        for range in occurrences.reversed() {
+            storage?.replaceCharacters(in: range, with: replaceQuery)
+        }
+        storage?.endEditing()
+        textView.setSelectedRange(NSRange(location: occurrences.last?.location ?? 0, length: (replaceQuery as NSString).length))
+        refreshMatchCount()
+        statusMessage = "Replaced \(occurrences.count) occurrence\(occurrences.count == 1 ? "" : "s")"
+    }
+
+    /// Selects the first occurrence of `query` in the document (used by global search).
+    public func selectFirstMatch(of query: String) {
+        selectMatch(of: query, line: nil, in: textView?.string ?? "")
+    }
+
+    /// Selects a match only when the attached text view holds `content`. When a
+    /// search result opens a different note, the new text view is not installed
+    /// yet; the request is applied as soon as it is.
+    public func selectMatch(of query: String, line: Int?, in content: String) {
+        guard !query.isEmpty else { return }
+        pendingMatch = (query, content, line)
+        applyPendingMatchIfPossible()
+    }
+
+    // MARK: - Helpers
+
+    private func applyFocusIfPossible() {
+        guard let pendingFocus,
+              let textView,
+              textView.window != nil,
+              textView.identifier?.rawValue == pendingFocus.documentID.uuidString,
+              textView.string == pendingFocus.content else { return }
+        self.pendingFocus = nil
+        textView.window?.makeFirstResponder(textView)
+    }
+
+    private func applyPendingMatchIfPossible() {
+        guard let pendingMatch, let textView else { return }
+        guard textView.string == pendingMatch.content else { return }
+        self.pendingMatch = nil
+
+        let ns = textView.string as NSString
+        let options: NSString.CompareOptions = [.caseInsensitive, .literal]
+        var range = NSRange(location: NSNotFound, length: 0)
+
+        if let line = pendingMatch.line {
+            var lineNumber = 1
+            var location = 0
+            while location < ns.length {
+                let lineRange = ns.lineRange(for: NSRange(location: location, length: 0))
+                if lineNumber == line {
+                    range = ns.range(of: pendingMatch.query, options: options, range: lineRange)
+                    break
+                }
+                location = NSMaxRange(lineRange)
+                lineNumber += 1
+            }
+        }
+
+        if range.location == NSNotFound {
+            range = ns.range(of: pendingMatch.query, options: options)
+        }
+        guard range.location != NSNotFound else { return }
+        textView.setSelectedRange(range)
+        let target = textView
+        DispatchQueue.main.async {
+            target.scrollRangeToVisible(range)
+            target.window?.makeFirstResponder(target)
+        }
+    }
+
+    private func replace(in range: NSRange, with replacement: String, in textView: NSTextView) {
+        guard let storage = textView.textStorage else { return }
+        let undoManager = textView.undoManager
+        undoManager?.beginUndoGrouping()
+        storage.replaceCharacters(in: range, with: replacement)
+        undoManager?.endUndoGrouping()
+        textView.setSelectedRange(NSRange(location: range.location, length: (replacement as NSString).length))
+        textView.scrollRangeToVisible(textView.selectedRange())
+    }
+
+    private func searchRange(from start: Int, forward: Bool) -> NSRange? {
+        guard let textView else { return nil }
+        let ns = textView.string as NSString
+        guard ns.length > 0 else { return nil }
+        let options: NSString.CompareOptions = caseSensitive ? [.literal] : [.caseInsensitive, .literal]
+
+        let clamped = max(0, min(start, ns.length))
+        var range = forward
+            ? NSRange(location: clamped, length: ns.length - clamped)
+            : NSRange(location: 0, length: clamped)
+
+        var found = ns.range(of: findQuery, options: options, range: range)
+        if found.location == NSNotFound && wrapAround {
+            range = NSRange(location: 0, length: ns.length)
+            found = ns.range(of: findQuery, options: options, range: range)
+        }
+        return found.location == NSNotFound ? nil : found
+    }
+
+    private func refreshMatchCount() {
+        guard let textView, !findQuery.isEmpty else {
+            matchCount = 0
+            currentMatchIndex = 0
+            return
+        }
+        let ns = textView.string as NSString
+        let options: NSString.CompareOptions = caseSensitive ? [.literal] : [.caseInsensitive, .literal]
+        var ranges: [NSRange] = []
+        var search = NSRange(location: 0, length: ns.length)
+        while search.length > 0 {
+            let found = ns.range(of: findQuery, options: options, range: search)
+            if found.location == NSNotFound { break }
+            ranges.append(found)
+            let nextLocation = NSMaxRange(found)
+            search = NSRange(location: nextLocation, length: ns.length - nextLocation)
+        }
+        matchCount = ranges.count
+        let selection = textView.selectedRange()
+        currentMatchIndex = ranges.firstIndex(where: { NSEqualRanges($0, selection) }).map { $0 + 1 } ?? 0
+    }
+}

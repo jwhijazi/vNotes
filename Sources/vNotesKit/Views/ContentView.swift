@@ -1,0 +1,454 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+public struct ContentView: View {
+    private let isLiveWindow: Bool
+
+    public init() {
+        self.init(snapshotMode: false)
+    }
+
+    /// Snapshot tests render the real view but must not restore the person's
+    /// window state, bootstrap the library, or register the window.
+    init(snapshotMode: Bool, inspectorVisible: Bool = true) {
+        isLiveWindow = !snapshotMode
+        _isInspectorVisible = State(initialValue: inspectorVisible)
+    }
+
+    @EnvironmentObject private var store: NoteStore
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var speech = SpeechService.shared
+    @ObservedObject private var themeStore = ThemeStore.shared
+    @State private var isDropTargeted = false
+    @State private var hostWindow: NSWindow?
+    @State private var isInspectorVisible: Bool
+
+    /// The store owns sidebar visibility so the menu item, the panel footer and
+    /// the system sidebar toggle all stay in sync.
+    private var splitVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { store.isOrganizePanelVisible ? .all : .detailOnly },
+            set: { store.isOrganizePanelVisible = ($0 != .detailOnly) }
+        )
+    }
+
+    public var body: some View {
+        NavigationSplitView(columnVisibility: splitVisibility) {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
+        } detail: {
+            VStack(spacing: 0) {
+                EditorAreaView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .overlay {
+                        if speech.isSpeaking {
+                            SpeakingGlow()
+                        }
+                    }
+
+                Divider()
+                StatusBarView()
+            }
+            .navigationTitle(store.selectedDocument?.displayTitle ?? "Notes")
+            .navigationSubtitle(navigationSubtitle)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        activateReadAloud()
+                    } label: {
+                        Image(systemName: readAloudSymbol)
+                            .overlay(alignment: .topTrailing) {
+                                if isVoiceModelMissing {
+                                    Image(systemName: "arrow.down.circle.fill")
+                                        .resizable()
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(Palette.onAccent, Palette.accent)
+                                        .frame(width: 8, height: 8)
+                                        .offset(x: 5, y: -5)
+                                }
+                            }
+                    }
+                    .help(readAloudHelp)
+                    .accessibilityLabel("Read Aloud")
+                    .disabled(store.selectedDocument == nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        store.isPreviewEnabled.toggle()
+                    } label: {
+                        Label("Preview", systemImage: store.isPreviewEnabled ? "eye.fill" : "eye")
+                    }
+                    .help("Toggle Markdown preview (Shift-Command-R)")
+                }
+            }
+        }
+        // The split view, inspector, sheets, and find bar use system
+        // transitions. They honor Reduce Motion automatically; no custom
+        // panel animation is added here.
+        .inspector(isPresented: $isInspectorVisible) {
+            NoteInspectorView()
+                .environmentObject(store)
+                .inspectorColumnWidth(min: 220, ideal: 280, max: 360)
+                .toolbar {
+                    if #available(macOS 26.0, *) {
+                        ToolbarSpacer(.flexible)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            isInspectorVisible.toggle()
+                        } label: {
+                            Label("Inspector", systemImage: "sidebar.trailing")
+                        }
+                        .help("Show or hide the inspector (Control-Command-I)")
+                    }
+                }
+        }
+        .onChange(of: store.searchQuery) { _, _ in
+            if store.isSearching {
+                store.performSearch()
+            } else {
+                store.searchResults = []
+                store.statusMessage = ""
+            }
+        }
+        .background(isDropTargeted ? Palette.accent.opacity(0.12) : Color.clear)
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .focusedSceneValue(\.noteStore, store)
+        .focusedSceneValue(\.openNoteInNewWindow, { url in
+            openNoteInNewWindow(url)
+        })
+        .focusedSceneValue(\.focusSearch, {
+            focusSearchField()
+        })
+        .background(WindowAccessor { window in
+            guard let window else { return }
+            guard hostWindow !== window else { return }
+            hostWindow = window
+            guard isLiveWindow else { return }
+            registerOpenNote()
+            NoteWindowCoordinator.register(store)
+        })
+        .onReceive(store.objectWillChange) { _ in
+            guard isLiveWindow else { return }
+            DispatchQueue.main.async { persistWindowState() }
+        }
+        .onChange(of: store.selectedNoteURL) { _, _ in
+            guard isLiveWindow else { return }
+            registerOpenNote()
+        }
+        .onChange(of: isInspectorVisible) { _, visible in
+            guard isLiveWindow else { return }
+            if prefs.inspectorVisible != visible {
+                prefs.inspectorVisible = visible
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard isLiveWindow else { return }
+            guard let window = note.object as? NSWindow, window === hostWindow else { return }
+            NoteWindowCoordinator.activate(store)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            guard isLiveWindow else { return }
+            guard let window = note.object as? NSWindow, window === hostWindow else { return }
+            OpenNotesRegistry.unregister(window: window)
+        }
+        .onAppear {
+            if isLiveWindow { initialSetup() }
+        }
+        .sheet(item: $store.historyDocument) { document in
+            HistoryView(document: document)
+                .environmentObject(store)
+        }
+        .sheet(item: $store.namingRequest) { request in
+            NamingSheet(request: request) { name in
+                store.applyNaming(request, name: name)
+                store.namingRequest = nil
+            } onCancel: {
+                store.namingRequest = nil
+            }
+        }
+        .alert("Error", isPresented: Binding(
+            get: { store.errorMessage != nil },
+            set: { if !$0 { store.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {
+                store.errorMessage = nil
+            }
+        } message: {
+            Text(store.errorMessage ?? "An unknown error occurred.")
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            handleDrop(providers: providers)
+        }
+    }
+
+    private var navigationSubtitle: String {
+        if store.isSearching {
+            return store.searchResults.count == 1
+                ? "1 result"
+                : "\(store.searchResults.count) results"
+        }
+        if let folder = store.selectedFolder {
+            return folder.lastPathComponent
+        }
+        if let tag = store.selectedTag {
+            return "#\(tag)"
+        }
+        return "All Notes"
+    }
+
+    /// Whether the voice model still has to be downloaded before the note can
+    /// be read.
+    private var isVoiceModelMissing: Bool {
+        !speech.isInstalled
+    }
+
+    /// The symbol the toolbar button shows: stop while speaking, a crossed-out
+    /// speaker when the voice is missing, the speaker otherwise.
+    private var readAloudSymbol: String {
+        if speech.isSpeaking { return "stop.fill" }
+        return isVoiceModelMissing ? "speaker.slash" : "speaker.wave.2"
+    }
+
+    private var readAloudHelp: String {
+        if speech.isSpeaking { return "Stop reading" }
+        if isVoiceModelMissing {
+            return "Read aloud needs the voice model. Click to download it in Settings."
+        }
+        return "Read the note aloud from the cursor"
+    }
+
+    /// Starts or stops the speech. When the voice model is missing, the button
+    /// leads to the download instead of doing nothing.
+    private func activateReadAloud() {
+        guard !isVoiceModelMissing else {
+            openSpeechSettings()
+            return
+        }
+        toggleSpeech()
+    }
+
+    /// Opens Settings on the Speech tab, where the voice model is downloaded.
+    private func openSpeechSettings() {
+        UserDefaults.standard.set(SettingsTab.speech.rawValue, forKey: SettingsTab.storageKey)
+        openSettings()
+    }
+
+    /// Reads the note aloud from the cursor, or stops the speech that is
+    /// already playing.
+    private func toggleSpeech() {
+        if speech.isSpeaking {
+            speech.stop()
+            return
+        }
+        // The editor is not in the window while the Markdown preview is shown,
+        // so the caret text is empty there. Read the whole note instead.
+        let fromCaret = store.editor.textFromCaretToEnd()
+        let source = fromCaret.isEmpty ? (store.selectedDocument?.content ?? "") : fromCaret
+        let prose = MarkdownSpeech.prose(from: source)
+        guard !prose.isEmpty else {
+            AccessibilityAnnouncer.announce("There is nothing to read.")
+            return
+        }
+        speech.speak(prose,
+                     voice: prefs.speechVoice,
+                     speed: Float(prefs.speechSpeed),
+                     noteURL: store.selectedDocument?.fileURL)
+    }
+
+    private func persistWindowState() {
+        if prefs.sidebarVisible != store.isOrganizePanelVisible {
+            prefs.sidebarVisible = store.isOrganizePanelVisible
+        }
+        if prefs.inspectorVisible != isInspectorVisible {
+            prefs.inspectorVisible = isInspectorVisible
+        }
+        if prefs.previewVisible != store.isPreviewEnabled {
+            prefs.previewVisible = store.isPreviewEnabled
+        }
+        if prefs.findBarVisible != store.editor.findVisible {
+            prefs.findBarVisible = store.editor.findVisible
+        }
+        let folderPath = store.selectedFolder?.path ?? ""
+        if prefs.selectedFolderPath != folderPath {
+            prefs.selectedFolderPath = folderPath
+        }
+        let tag = store.selectedTag ?? ""
+        if prefs.selectedTag != tag {
+            prefs.selectedTag = tag
+        }
+        if let url = store.selectedNoteURL, prefs.lastOpenNotePath != url.path {
+            prefs.lastOpenNotePath = url.path
+        }
+    }
+
+    private func initialSetup() {
+        restoreWindowState()
+        // Register before bootstrap so a file opened from Finder can claim
+        // the first window before a blank note is created.
+        NoteWindowCoordinator.register(store)
+        DispatchQueue.main.async {
+            store.bootstrap(preferredURL: restoredNoteURL)
+            restoreFindBar()
+            NSApp.keyWindow?.makeFirstResponder(nil)
+        }
+    }
+
+    /// A fresh window reopens the note the last window was showing.
+    private var restoredNoteURL: URL? {
+        guard let path = prefs.lastOpenNotePath, !path.isEmpty else { return nil }
+        let url = URL(fileURLWithPath: path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else { return nil }
+        return url
+    }
+
+    private func restoreWindowState() {
+        store.isOrganizePanelVisible = prefs.sidebarVisible
+        isInspectorVisible = prefs.inspectorVisible
+        store.isPreviewEnabled = prefs.previewVisible
+
+        if let folder = restoredFolder() {
+            store.selectedFolder = folder
+            store.selectedTag = nil
+        } else if let tag = restoredTag() {
+            store.selectedTag = tag
+            store.selectedFolder = nil
+        } else {
+            store.selectedFolder = nil
+            store.selectedTag = nil
+        }
+    }
+
+    private func restoredFolder() -> URL? {
+        guard !prefs.selectedFolderPath.isEmpty else { return nil }
+        let target = URL(fileURLWithPath: prefs.selectedFolderPath)
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+            .path
+        return store.folders().first {
+            $0.url.standardizedFileURL.resolvingSymlinksInPath().path == target
+        }?.url
+    }
+
+    private func restoredTag() -> String? {
+        guard !prefs.selectedTag.isEmpty else { return nil }
+        return store.tagCounts().first { $0.tag == prefs.selectedTag }?.tag
+    }
+
+    private func restoreFindBar() {
+        guard prefs.findBarVisible, store.selectedDocument != nil else {
+            if store.selectedDocument == nil { prefs.findBarVisible = false }
+            return
+        }
+        // Restore the bar without stealing focus at launch.
+        store.editor.suppressFindFocusOnAppear = true
+        store.editor.findVisible = true
+    }
+
+    /// Focuses the library search field. The field lives in the sidebar, so a
+    /// collapsed sidebar opens first and the focus lands after it slides in.
+    private func focusSearchField() {
+        guard store.isOrganizePanelVisible else {
+            store.isOrganizePanelVisible = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                applySearchFocus()
+            }
+            return
+        }
+        applySearchFocus()
+    }
+
+    private func applySearchFocus() {
+        // The field is an AppKit search field inside the sidebar, so it is
+        // found in the window's view hierarchy and made first responder.
+        guard let window = hostWindow ?? NSApp.keyWindow else { return }
+        if focusSearch(in: window.contentView) { return }
+        for item in window.toolbar?.items ?? [] {
+            if focusSearch(in: item.view) { return }
+        }
+    }
+
+    private func focusSearch(in view: NSView?) -> Bool {
+        guard let view else { return false }
+        if let field = view as? NSSearchField,
+           field.identifier?.rawValue == SidebarSearchField.accessibilityIdentifier {
+            view.window?.makeFirstResponder(field)
+            field.selectText(nil)
+            return true
+        }
+        for subview in view.subviews {
+            if focusSearch(in: subview) { return true }
+        }
+        return false
+    }
+
+    private func registerOpenNote() {
+        guard let hostWindow else { return }
+        if let url = store.selectedNoteURL {
+            OpenNotesRegistry.register(url: url, window: hostWindow)
+        } else {
+            OpenNotesRegistry.unregister(window: hostWindow)
+        }
+    }
+
+    private func openNoteInNewWindow(_ url: URL) {
+        if let window = OpenNotesRegistry.window(for: url) {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        openWindow(value: url)
+    }
+
+    private func handleDrop(providers: [NSItemProvider]) -> Bool {
+        var urls: [URL] = []
+        let group = DispatchGroup()
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { urls.append(url) }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            store.open(urls: urls)
+        }
+        return true
+    }
+}
+
+/// A soft accent ring around the note body while it is read aloud.
+///
+/// The ring breathes slowly, so it reads as "audio is playing" without
+/// competing with the text. It holds still when Reduce Motion is on.
+private struct SpeakingGlow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isBright = false
+
+    var body: some View {
+        Rectangle()
+            .strokeBorder(Palette.accent.opacity(isBright ? 0.55 : 0.3), lineWidth: 2)
+            .shadow(color: Palette.accent.opacity(isBright ? 0.35 : 0.18), radius: 10)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.6).repeatForever(autoreverses: true),
+                       value: isBright)
+            .onAppear {
+                if !reduceMotion {
+                    isBright = true
+                }
+            }
+    }
+}

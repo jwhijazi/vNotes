@@ -1,0 +1,816 @@
+import AppKit
+import Combine
+import Foundation
+
+/// The app's central store: open notes, autosave, snapshots, global search.
+@MainActor
+public final class NoteStore: ObservableObject {
+    public let library: LibraryStore
+    public let editor = EditorController()
+    /// Undo manager for library-level actions (rename, move, …).
+    public let undoManager = UndoManager()
+
+    @Published public private(set) var currentDocument: NoteDocument? {
+        didSet { observeCurrentDocument() }
+    }
+    @Published public var searchQuery = ""
+    @Published public var searchResults: [SearchResult] = []
+    @Published public var isPreviewEnabled = false
+    @Published public var statusMessage = "" {
+        didSet {
+            guard statusMessage != oldValue else { return }
+            scheduleStatusClear()
+        }
+    }
+    @Published public var errorMessage: String?
+    @Published public var historyDocument: NoteDocument?
+    /// One naming prompt per window, presented by `ContentView`.
+    @Published public var namingRequest: NamingRequest?
+    @Published public var isOrganizePanelVisible = true
+    @Published public private(set) var recentNoteURLs: [URL] = []
+
+    /// Which folder is highlighted in the sidebar (nil = all notes).
+    @Published public var selectedFolder: URL?
+    /// Which tag is highlighted in the sidebar (nil = all notes).
+    @Published public var selectedTag: String?
+
+    private var autosaveTasks: [UUID: DispatchWorkItem] = [:]
+    private var statusClearTask: Task<Void, Never>?
+    private var currentDocumentCancellable: AnyCancellable?
+    private var cancellables = Set<AnyCancellable>()
+    private var isApplyingRemoteLibraryChange = false
+    private let prefs = Preferences.shared
+
+    /// Broadcast when one window changes the library on disk, so every other
+    /// window refreshes its sidebar.
+    public static let libraryDidChange = Notification.Name("vNotes.libraryDidChange")
+    private static let recentNotesKey = "vNotes.recentNotes"
+
+    public init(library: LibraryStore = LibraryStore(), initialURL: URL? = nil) {
+        self.library = library
+        library.prepare()
+
+        if let stored = UserDefaults.standard.array(forKey: Self.recentNotesKey) as? [String] {
+            recentNoteURLs = stored
+                .map { URL(fileURLWithPath: $0) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
+
+        // The editor is a nested observable: forward its changes so views that
+        // watch the store (toolbar, find bar visibility) also update.
+        editor.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: Self.libraryDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] note in
+                guard let self else { return }
+                guard (note.object as? NoteStore) !== self else { return }
+                self.isApplyingRemoteLibraryChange = true
+                self.libraryRevision += 1
+                self.isApplyingRemoteLibraryChange = false
+            }
+            .store(in: &cancellables)
+
+        if let initialURL {
+            open(urls: [initialURL], focusEditor: false)
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    private func observeCurrentDocument() {
+        currentDocumentCancellable = currentDocument?.objectWillChange
+            .sink { [weak self] in self?.objectWillChange.send() }
+    }
+
+    private func scheduleStatusClear() {
+        statusClearTask?.cancel()
+        let message = statusMessage
+        guard !message.isEmpty else { return }
+        statusClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self, self.statusMessage == message else { return }
+            self.statusMessage = ""
+        }
+    }
+
+    public func bootstrap(preferredURL: URL? = nil) {
+        guard currentDocument == nil else { return }
+        if let preferredURL, isRestorableNote(preferredURL) {
+            open(urls: [preferredURL], focusEditor: false)
+            return
+        }
+        let files = library.noteFiles()
+        if files.isEmpty {
+            createNote(in: nil, focusEditor: false)
+        } else {
+            // One editor: open the newest note. The rest stay in the sidebar.
+            open(urls: [files[0]], focusEditor: false)
+        }
+    }
+
+    private func isRestorableNote(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else { return false }
+        return true
+    }
+
+    // MARK: - Documents
+
+    /// The note in the editor. `selectedDocument` is kept as the view-facing
+    /// name so the editor, commands and status bar read the same value.
+    public var selectedDocument: NoteDocument? { currentDocument }
+
+    /// The file backing the current note, when it has one.
+    public var selectedNoteURL: URL? {
+        currentDocument?.fileURL?.standardizedFileURL
+    }
+
+    public func newNote() {
+        createNote(in: nil, focusEditor: true)
+    }
+
+    /// Creates a new note and files it straight into a folder.
+    public func newNote(in folder: URL?) {
+        createNote(in: folder, focusEditor: true)
+    }
+
+    /// New notes are written immediately so they appear in the sidebar and
+    /// survive a quit even when the person never types anything.
+    private func createNote(in folder: URL?, focusEditor: Bool) {
+        saveCurrentIfNeeded()
+        let document = NoteDocument(content: "")
+        document.fileURL = library.allocateURL(in: folder)
+        currentDocument = document
+        save(document)
+        if let url = document.fileURL {
+            recordRecent(url)
+            prefs.lastOpenNotePath = url.standardizedFileURL.path
+        }
+        libraryRevision += 1
+        if focusEditor {
+            editor.requestFocus(for: document.id, content: document.content)
+        }
+    }
+
+    public func clearRecentNotes() {
+        recentNoteURLs = []
+        UserDefaults.standard.removeObject(forKey: Self.recentNotesKey)
+    }
+
+    private func recordRecent(_ url: URL) {
+        let standardized = url.standardizedFileURL
+        recentNoteURLs.removeAll { $0.standardizedFileURL == standardized }
+        recentNoteURLs.insert(standardized, at: 0)
+        if recentNoteURLs.count > 10 {
+            recentNoteURLs.removeLast(recentNoteURLs.count - 10)
+        }
+        UserDefaults.standard.set(recentNoteURLs.map(\.path), forKey: Self.recentNotesKey)
+    }
+
+    /// Removes a tag from every note that uses it.
+    public func removeTagEverywhere(_ tag: String) {
+        for note in library.noteFiles() {
+            var metadata = MetadataStore.read(for: note)
+            guard metadata.tags.contains(tag) else { continue }
+            metadata.tags.removeAll { $0 == tag }
+            MetadataStore.write(metadata, for: note)
+        }
+        if let document = currentDocument, document.tags.contains(tag) {
+            document.tags.removeAll { $0 == tag }
+            writeMetadata(for: document)
+        }
+        if selectedTag == tag { selectedTag = nil }
+        libraryRevision += 1
+        statusMessage = "Removed tag “\(tag)”"
+    }
+
+    /// Opens files in the single editor. Opening more than one leaves the last
+    /// file visible; the rest remain available in the sidebar.
+    public func open(urls: [URL], focusEditor: Bool = true) {
+        for url in urls {
+            let standardized = url.standardizedFileURL
+            if let current = currentDocument,
+               current.fileURL?.standardizedFileURL == standardized {
+                continue
+            }
+            saveCurrentIfNeeded()
+            let document = NoteDocument(content: library.readText(at: standardized),
+                                        fileURL: standardized)
+            document.tags = MetadataStore.read(for: standardized).tags
+            currentDocument = document
+            recordRecent(standardized)
+        }
+        if let url = currentDocument?.fileURL {
+            prefs.lastOpenNotePath = url.standardizedFileURL.path
+        }
+        if focusEditor, let document = currentDocument {
+            editor.requestFocus(for: document.id, content: document.content)
+        }
+    }
+
+    /// Saves and closes the current note. Used by tests and by deletion.
+    public func close(id: UUID) {
+        guard let document = currentDocument, document.id == id else { return }
+        if document.isDirty {
+            save(document)
+        }
+        autosaveTasks[id]?.cancel()
+        autosaveTasks[id] = nil
+        currentDocument = nil
+    }
+
+    public func closeCurrentNote() {
+        guard let currentDocument else { return }
+        close(id: currentDocument.id)
+    }
+
+    private func saveCurrentIfNeeded() {
+        guard let document = currentDocument, document.isDirty else { return }
+        save(document)
+    }
+
+    // MARK: - Saving
+
+    public func save(_ document: NoteDocument) {
+        autosaveTasks[document.id]?.cancel()
+        autosaveTasks[document.id] = nil
+
+        if document.fileURL == nil {
+            document.fileURL = library.allocateURL()
+        }
+        guard let url = document.fileURL else { return }
+
+        if let existing = try? String(contentsOf: url, encoding: .utf8),
+           existing != document.content,
+           !existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            SnapshotStore.record(text: existing, for: document.id, in: library.historyURL, minInterval: prefs.snapshotInterval)
+        }
+
+        do {
+            try document.content.write(to: url, atomically: true, encoding: .utf8)
+            document.isDirty = false
+            document.lastSavedAt = Date()
+            writeMetadata(for: document)
+        } catch {
+            errorMessage = "Could not save: \(error.localizedDescription)"
+        }
+    }
+
+    public func saveAll() {
+        saveCurrentIfNeeded()
+    }
+
+    public func saveAs(_ document: NoteDocument) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (document.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled") + ".md"
+        panel.allowedContentTypes = [.plainText]
+        panel.canCreateDirectories = true
+        panel.title = "Save Note As"
+        panel.prompt = "Save"
+        panel.message = "Choose where to save this note."
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if let existing = try? String(contentsOf: url, encoding: .utf8),
+           existing != document.content,
+           !existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            SnapshotStore.record(text: existing, for: document.id, in: library.historyURL, minInterval: prefs.snapshotInterval)
+        }
+        do {
+            let oldURL = document.fileURL
+            try document.content.write(to: url, atomically: true, encoding: .utf8)
+            document.fileURL = url
+            document.isDirty = false
+            document.lastSavedAt = Date()
+            recordRecent(url)
+            prefs.moveScrollPosition(from: oldURL, to: url)
+            prefs.lastOpenNotePath = url.standardizedFileURL.path
+        } catch {
+            errorMessage = "Could not save: \(error.localizedDescription)"
+        }
+    }
+
+    public func revert(_ document: NoteDocument) {
+        guard let url = document.fileURL else { return }
+        document.content = library.readText(at: url)
+        document.isDirty = false
+        statusMessage = "Reverted to last saved version"
+    }
+
+    @discardableResult
+    public func deleteNote(_ document: NoteDocument) -> Bool {
+        guard let url = document.fileURL else {
+            close(id: document.id)
+            return true
+        }
+        return deleteNotes(at: [url])
+    }
+
+    /// Deletes a note identified by its file URL, whether or not it is open.
+    @discardableResult
+    public func deleteNote(at url: URL) -> Bool {
+        deleteNotes(at: [url])
+    }
+
+    /// Moves one or more notes to the Trash after a single confirmation.
+    /// Returns true when the user confirmed and at least one note was removed.
+    @discardableResult
+    public func deleteNotes(at urls: [URL]) -> Bool {
+        var notes: [URL] = []
+        for url in urls.map(\.standardizedFileURL) where !notes.contains(url) {
+            notes.append(url)
+        }
+        guard !notes.isEmpty else { return false }
+
+        let alert = NSAlert()
+        if notes.count == 1, let url = notes.first {
+            let title = document(for: url)?.displayTitle
+                ?? url.deletingPathExtension().lastPathComponent
+            alert.messageText = "Delete “\(title)”?"
+            alert.informativeText = "The file will be moved to the Trash."
+        } else {
+            alert.messageText = "Delete \(notes.count) notes?"
+            alert.informativeText = "The files will be moved to the Trash."
+        }
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+
+        var deleted = 0
+        for url in notes {
+            do {
+                MetadataStore.remove(for: url)
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                if let document = document(for: url) {
+                    // Never let a close during deletion write the note back.
+                    autosaveTasks[document.id]?.cancel()
+                    autosaveTasks[document.id] = nil
+                    document.isDirty = false
+                    close(id: document.id)
+                }
+                deleted += 1
+            } catch {
+                errorMessage = "Could not delete: \(error.localizedDescription)"
+            }
+        }
+
+        guard deleted > 0 else { return false }
+        libraryRevision += 1
+        statusMessage = deleted == 1 ? "Note deleted" : "Deleted \(deleted) notes"
+        return true
+    }
+
+    // MARK: - Editing
+
+    public func contentDidChange(_ document: NoteDocument) {
+        document.isDirty = true
+        guard prefs.autosaveEnabled else { return }
+        autosaveTasks[document.id]?.cancel()
+        let work = DispatchWorkItem { [weak self, weak document] in
+            guard let self, let document else { return }
+            Task { @MainActor in
+                self.save(document)
+            }
+        }
+        autosaveTasks[document.id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + prefs.autosaveDelay, execute: work)
+    }
+
+    // MARK: - Search
+
+    public var isSearching: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public func performSearch() {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            searchResults = []
+            return
+        }
+        var notes: [SearchableNote] = []
+        let openURL = currentDocument?.fileURL?.standardizedFileURL
+        for url in library.noteFiles() where url.standardizedFileURL != openURL {
+            notes.append(SearchableNote(title: url.deletingPathExtension().lastPathComponent,
+                                       fileURL: url,
+                                       content: library.readText(at: url)))
+        }
+        if let document = currentDocument {
+            notes.append(SearchableNote(id: document.id, title: document.displayTitle,
+                                        fileURL: document.fileURL, content: document.content))
+        }
+        searchResults = SearchService.search(query: query, in: notes)
+    }
+
+    public func openSearchResult(_ result: SearchResult) {
+        if let document = currentDocument, document.id == result.noteID {
+            editor.selectMatch(of: searchQuery, line: result.lineNumber, in: document.content)
+            return
+        }
+        guard let url = result.fileURL else { return }
+        open(urls: [url])
+        if let document = currentDocument {
+            editor.selectMatch(of: searchQuery, line: result.lineNumber, in: document.content)
+        }
+    }
+
+    /// The open document for a file URL, if that note is open.
+    public func document(for url: URL) -> NoteDocument? {
+        let target = url.standardizedFileURL
+        guard currentDocument?.fileURL?.standardizedFileURL == target else { return nil }
+        return currentDocument
+    }
+
+    // MARK: - Folders and tags
+
+    /// Bumped whenever the library on disk changes, so panels refresh.
+    @Published public var libraryRevision = 0 {
+        didSet {
+            guard !isApplyingRemoteLibraryChange else { return }
+            NotificationCenter.default.post(name: Self.libraryDidChange, object: self)
+        }
+    }
+
+    public func folders() -> [NoteFolder] {
+        library.folders()
+    }
+
+    public func notes(in folder: URL?) -> [URL] {
+        library.notes(in: folder)
+    }
+
+    public func notes(tagged tag: String) -> [URL] {
+        library.notes(tagged: tag)
+    }
+
+    /// Note files that carry a tag, including the current note when it has not
+    /// been saved to disk yet.
+    public func noteURLs(tagged tag: String) -> [URL] {
+        var urls = library.notes(tagged: tag)
+        if let document = currentDocument,
+           document.tags.contains(tag),
+           let url = document.fileURL,
+           !urls.contains(where: { $0.standardizedFileURL == url.standardizedFileURL }) {
+            urls.append(url)
+        }
+        return urls
+    }
+
+    public func tagCounts() -> [(tag: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for entry in library.tagCounts() {
+            counts[entry.tag] = entry.count
+        }
+        // The current note may not be on disk yet, so count its tags as well.
+        let savedURLs = Set(library.noteFiles().map { $0.standardizedFileURL })
+        if let document = currentDocument {
+            if let url = document.fileURL, savedURLs.contains(url.standardizedFileURL) {
+                for tag in document.tags {
+                    let onDisk = MetadataStore.read(for: url).tags
+                    if !onDisk.contains(tag) { counts[tag, default: 0] += 1 }
+                }
+            } else {
+                for tag in document.tags { counts[tag, default: 0] += 1 }
+            }
+        }
+        return counts
+            .map { (tag: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count == rhs.count { return lhs.tag < rhs.tag }
+                return lhs.count > rhs.count
+            }
+    }
+
+    /// The folder a note is filed in (nil = library root).
+    public func folder(of document: NoteDocument) -> URL? {
+        guard let url = document.fileURL else { return nil }
+        return NoteFolder.folder(of: url, in: library)
+    }
+
+    @discardableResult
+    public func createFolder(named name: String) -> NoteFolder? {
+        guard let folder = try? library.createFolder(named: name) else {
+            errorMessage = "Could not create folder."
+            return nil
+        }
+        libraryRevision += 1
+        statusMessage = "Created folder “\(folder.name)”"
+        return folder
+    }
+
+    public func renameFolder(_ folder: NoteFolder, to name: String) {
+        // Resolve these while the old folder still exists; /var and /private/var
+        // do not normalize once the path is gone.
+        let wasSelected = selectedFolder.map { samePath($0, folder.url) } ?? false
+        let openNote = currentDocument.flatMap { document -> (NoteDocument, URL)? in
+            guard let url = document.fileURL,
+                  let oldFolder = NoteFolder.folder(of: url, in: library),
+                  samePath(oldFolder, folder.url) else { return nil }
+            return (document, url)
+        }
+        let resolvedFolder = folder.url.standardizedFileURL.resolvingSymlinksInPath()
+        let oldNotes = library.notes(in: folder.url)
+
+        do {
+            let renamed = try library.renameFolder(folder, to: name)
+            if wasSelected {
+                selectedFolder = renamed.url
+            }
+            for oldURL in oldNotes {
+                prefs.moveScrollPosition(
+                    from: oldURL,
+                    to: renamed.url.appendingPathComponent(oldURL.lastPathComponent)
+                )
+            }
+            if let (document, url) = openNote {
+                let resolvedURL = url.standardizedFileURL.resolvingSymlinksInPath()
+                let suffix = resolvedURL.path.dropFirst(resolvedFolder.path.count)
+                document.fileURL = URL(fileURLWithPath: renamed.url.path + suffix)
+            }
+            libraryRevision += 1
+            statusMessage = "Renamed folder to “\(renamed.name)”"
+        } catch {
+            errorMessage = "Could not rename folder: \(error.localizedDescription)"
+        }
+    }
+
+    public func deleteFolder(_ folder: NoteFolder) {
+        let wasSelected = selectedFolder.map { samePath($0, folder.url) } ?? false
+        let openNote = currentDocument?.fileURL
+        do {
+            let moves = try library.deleteFolder(folder)
+            for (oldURL, newURL) in moves {
+                prefs.moveScrollPosition(from: oldURL, to: newURL)
+            }
+            if wasSelected {
+                selectedFolder = nil
+            }
+            if let document = currentDocument,
+               let url = openNote,
+               let move = moves.first(where: { $0.key.lastPathComponent == url.lastPathComponent }) {
+                document.fileURL = move.value
+            }
+            libraryRevision += 1
+            statusMessage = "Deleted folder “\(folder.name)”"
+        } catch {
+            errorMessage = "Could not delete folder: \(error.localizedDescription)"
+        }
+    }
+
+    /// URL equality that ignores trailing slashes and `/var` vs `/private/var`.
+    private func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.standardizedFileURL.resolvingSymlinksInPath().path
+            == rhs.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    private func sameFolder(_ lhs: URL?, _ rhs: URL?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case let (lhs?, rhs?):
+            return samePath(lhs, rhs)
+        default:
+            return false
+        }
+    }
+
+    /// Renames a note. The file is renamed and the line that provides the note's
+    /// displayed title is updated too, so the new name shows up everywhere.
+    public func rename(_ document: NoteDocument, to newName: String) {
+        guard let source = document.fileURL else {
+            statusMessage = "Save the note before renaming it"
+            return
+        }
+        let clean = cleanedNoteName(newName)
+        guard !clean.isEmpty else { return }
+        let oldTitle = NoteTitle.title(in: document.content,
+                                       fallback: source.deletingPathExtension().lastPathComponent)
+        guard clean != oldTitle else {
+            statusMessage = "Name unchanged"
+            return
+        }
+        do {
+            let destination = try library.renameNote(source, to: clean)
+            prefs.moveScrollPosition(from: source, to: destination)
+            document.fileURL = destination
+            // The note keeps the name the user asked for, even if the file had
+            // to receive a numeric suffix to avoid overwriting another note.
+            let updatedContent = NoteTitle.replacingTitle(in: document.content, with: clean)
+            let contentChanged = updatedContent != document.content
+            document.content = updatedContent
+            if contentChanged || document.isDirty {
+                try updatedContent.write(to: destination, atomically: true, encoding: .utf8)
+                document.isDirty = false
+                document.lastSavedAt = Date()
+            }
+            writeMetadata(for: document)
+            libraryRevision += 1
+            statusMessage = "Renamed to “\(clean)”"
+            undoManager.registerUndo(withTarget: self) { store in
+                store.rename(document, to: oldTitle)
+            }
+            undoManager.setActionName("Rename")
+        } catch {
+            errorMessage = "Could not rename: \(error.localizedDescription)"
+        }
+    }
+
+    /// Renames a note identified by its file URL, whether or not it is open.
+    public func renameNote(at url: URL, to newName: String) {
+        if let document = document(for: url) {
+            rename(document, to: newName)
+            return
+        }
+        let clean = cleanedNoteName(newName)
+        guard !clean.isEmpty else { return }
+        let text = library.readText(at: url)
+        let oldTitle = NoteTitle.title(in: text,
+                                       fallback: url.deletingPathExtension().lastPathComponent)
+        guard clean != oldTitle else {
+            statusMessage = "Name unchanged"
+            return
+        }
+        do {
+            let destination = try library.renameNote(url, to: clean)
+            prefs.moveScrollPosition(from: url, to: destination)
+            let updatedText = NoteTitle.replacingTitle(in: text, with: clean)
+            if updatedText != text {
+                try updatedText.write(to: destination, atomically: true, encoding: .utf8)
+            }
+            libraryRevision += 1
+            statusMessage = "Renamed to “\(clean)”"
+        } catch {
+            errorMessage = "Could not rename: \(error.localizedDescription)"
+        }
+    }
+
+    /// Keeps names safe to use as a file name and as a single title line.
+    private func cleanedNoteName(_ name: String) -> String {
+        name.components(separatedBy: .newlines)
+            .joined(separator: " ")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Moves a note into a folder (or back to the library root).
+    @discardableResult
+    public func move(_ document: NoteDocument, to folder: URL?) -> Bool {
+        guard let source = document.fileURL else {
+            statusMessage = "Save the note before filing it"
+            return false
+        }
+        let oldFolder = NoteFolder.folder(of: source, in: library)
+        guard !sameFolder(oldFolder, folder) else { return false }
+        do {
+            let destination = try library.moveNote(source, to: folder)
+            prefs.moveScrollPosition(from: source, to: destination)
+            document.fileURL = destination
+            writeMetadata(for: document)
+            libraryRevision += 1
+            statusMessage = folder.map { "Filed in “\($0.lastPathComponent)”" } ?? "Moved out of its folder"
+            undoManager.registerUndo(withTarget: self) { store in
+                store.move(document, to: oldFolder)
+            }
+            undoManager.setActionName("Move Note")
+            return true
+        } catch {
+            errorMessage = "Could not move note: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Moves a note identified by its file URL, whether or not it is open.
+    /// Returns the new URL so a drop can keep the moved row selected.
+    @discardableResult
+    public func moveNote(at url: URL, to folder: URL?) -> URL? {
+        let source = url.standardizedFileURL
+        if let document = document(for: source) {
+            guard let currentURL = document.fileURL else {
+                statusMessage = "Save the note before filing it"
+                return nil
+            }
+            let oldFolder = NoteFolder.folder(of: currentURL, in: library)
+            guard !sameFolder(oldFolder, folder) else { return nil }
+            return move(document, to: folder) ? document.fileURL : nil
+        }
+
+        let oldFolder = NoteFolder.folder(of: source, in: library)
+        guard !sameFolder(oldFolder, folder) else { return nil }
+        do {
+            let destination = try library.moveNote(source, to: folder)
+            prefs.moveScrollPosition(from: source, to: destination)
+            libraryRevision += 1
+            statusMessage = folder.map { "Filed in “\($0.lastPathComponent)”" } ?? "Moved out of its folder"
+            undoManager.registerUndo(withTarget: self) { store in
+                store.moveNote(at: destination, to: oldFolder)
+            }
+            undoManager.setActionName("Move Note")
+            return destination
+        } catch {
+            errorMessage = "Could not move note: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// Moves several notes as one undoable action for drag and drop.
+    @discardableResult
+    public func moveNotes(at urls: [URL], to folder: URL?) -> [URL: URL] {
+        var unique: [URL] = []
+        for url in urls.map(\.standardizedFileURL) where !unique.contains(url) {
+            unique.append(url)
+        }
+        let movable = unique.filter { url in
+            let currentURL = document(for: url)?.fileURL ?? url
+            let oldFolder = NoteFolder.folder(of: currentURL, in: library)
+            return !sameFolder(oldFolder, folder)
+        }
+        guard !movable.isEmpty else { return [:] }
+
+        undoManager.beginUndoGrouping()
+        var moved: [URL: URL] = [:]
+        for url in movable {
+            if let destination = moveNote(at: url, to: folder) {
+                moved[url] = destination
+            }
+        }
+        undoManager.endUndoGrouping()
+        if !moved.isEmpty {
+            undoManager.setActionName(moved.count == 1 ? "Move Note" : "Move Notes")
+        }
+        return moved
+    }
+
+    /// Replaces the tags of a note and stores them next to the file.
+    public func setTags(_ tags: [String], for document: NoteDocument) {
+        let clean = tags
+            .map { MetadataStore.normaliseTag($0) }
+            .filter { !$0.isEmpty }
+            .reduce(into: [String]()) { result, tag in
+                if !result.contains(tag) { result.append(tag) }
+            }
+        document.tags = clean
+        writeMetadata(for: document)
+        libraryRevision += 1
+    }
+
+    public func addTag(_ tag: String, to document: NoteDocument) {
+        let clean = MetadataStore.normaliseTag(tag)
+        guard !clean.isEmpty, !document.tags.contains(clean) else { return }
+        setTags(document.tags + [clean], for: document)
+    }
+
+    public func removeTag(_ tag: String, from document: NoteDocument) {
+        setTags(document.tags.filter { $0 != tag }, for: document)
+    }
+
+    /// Runs the action chosen in the shared naming sheet.
+    public func applyNaming(_ request: NamingRequest, name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        switch request.kind {
+        case .renameDocument(let document):
+            rename(document, to: clean)
+        case .renameNote(let url):
+            renameNote(at: url, to: clean)
+        case .renameFolder(let folder):
+            renameFolder(folder, to: clean)
+        case .newFolder:
+            guard let folder = createFolder(named: clean) else { return }
+            selectedFolder = folder.url
+            selectedTag = nil
+        case .addTag(let document):
+            addTag(clean, to: document)
+        }
+    }
+
+    /// Persists the tags of a note next to its file (if it lives in the library).
+    private func writeMetadata(for document: NoteDocument) {
+        guard let url = document.fileURL else { return }
+        guard url.standardizedFileURL.path.hasPrefix(library.notesURL.standardizedFileURL.path) else { return }
+        let folderName = NoteFolder.folder(of: url, in: library)?.lastPathComponent
+        MetadataStore.write(NoteMetadata(tags: document.tags, filedIn: folderName), for: url)
+    }
+
+    // MARK: - History
+
+    public func snapshots(for document: NoteDocument) -> [Snapshot] {
+        SnapshotStore.list(for: document.id, in: library.historyURL)
+    }
+
+    public func restore(_ snapshot: Snapshot, into document: NoteDocument) {
+        let text = SnapshotStore.text(of: snapshot)
+        document.content = text
+        document.isDirty = true
+        statusMessage = "Restored version from \(snapshot.formattedDate)"
+    }
+
+    public func delete(_ snapshot: Snapshot) {
+        SnapshotStore.delete(snapshot)
+        statusMessage = "Version deleted"
+    }
+}

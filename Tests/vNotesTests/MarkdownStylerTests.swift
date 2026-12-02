@@ -1,0 +1,110 @@
+import AppKit
+import XCTest
+@testable import vNotesKit
+
+@MainActor
+final class MarkdownStylerTests: XCTestCase {
+    private func styled(_ text: String, size: CGFloat = 13, enabled: Bool = true) -> NSTextView {
+        let textView = NSTextView()
+        textView.string = text
+        let styler = MarkdownStyler()
+        styler.style(textView,
+                     baseFont: .systemFont(ofSize: size),
+                     enabled: enabled,
+                     force: true)
+        return textView
+    }
+
+    private func font(at range: NSRange, in textView: NSTextView) -> NSFont? {
+        textView.textStorage?.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+    }
+
+    func testHeadingMarkersAreDimmedAndTextIsBoldAtTheSameSize() {
+        let textView = styled("# Weekly plan")
+        let storage = textView.textStorage!
+        let markerColor = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        let headingRange = (textView.string as NSString).range(of: "Weekly plan")
+        let headingFont = font(at: headingRange, in: textView)
+
+        XCTAssertEqual(markerColor, .tertiaryLabelColor)
+        XCTAssertTrue(headingFont?.fontDescriptor.symbolicTraits.contains(.bold) ?? false)
+        XCTAssertEqual(headingFont?.pointSize, 13)
+        XCTAssertEqual(textView.string, "# Weekly plan")
+    }
+
+    func testInlineCodeIsMonospacedAndHasABackground() {
+        let textView = styled("Use `inline code` here")
+        let range = (textView.string as NSString).range(of: "inline code")
+        let codeFont = font(at: range, in: textView)
+        let background = textView.textStorage?.attribute(.backgroundColor,
+                                                         at: range.location,
+                                                         effectiveRange: nil) as? NSColor
+
+        XCTAssertTrue(codeFont?.fontDescriptor.symbolicTraits.contains(.monoSpace) ?? false)
+        XCTAssertNotNil(background)
+    }
+
+    func testLinkTitleIsAccentAndUnderlined() {
+        let textView = styled("Read [the docs](https://example.com) now")
+        let range = (textView.string as NSString).range(of: "the docs")
+        let underline = textView.textStorage?.attribute(.underlineStyle,
+                                                        at: range.location,
+                                                        effectiveRange: nil) as? Int
+        let color = textView.textStorage?.attribute(.foregroundColor,
+                                                    at: range.location,
+                                                    effectiveRange: nil) as? NSColor
+
+        XCTAssertEqual(underline, NSUnderlineStyle.single.rawValue)
+        XCTAssertNotNil(color)
+        XCTAssertNotEqual(color, .labelColor)
+    }
+
+    func testFencedCodeIsMonospacedAndFenceMarkersAreDimmed() {
+        let textView = styled("```swift\nlet x = 1\n```")
+        let codeRange = (textView.string as NSString).range(of: "let x")
+        let codeFont = font(at: codeRange, in: textView)
+        let fenceColor = textView.textStorage?.attribute(.foregroundColor,
+                                                         at: 0,
+                                                         effectiveRange: nil) as? NSColor
+
+        XCTAssertTrue(codeFont?.fontDescriptor.symbolicTraits.contains(.monoSpace) ?? false)
+        XCTAssertEqual(fenceColor, .tertiaryLabelColor)
+    }
+
+    func testTurningStylingOffClearsMarkdownAttributes() {
+        let textView = styled("# Heading with `code`", enabled: false)
+        let headingRange = (textView.string as NSString).range(of: "Heading")
+        let codeRange = (textView.string as NSString).range(of: "code")
+        let headingFont = font(at: headingRange, in: textView)
+        let codeFont = font(at: codeRange, in: textView)
+
+        XCTAssertFalse(headingFont?.fontDescriptor.symbolicTraits.contains(.bold) ?? true)
+        XCTAssertFalse(codeFont?.fontDescriptor.symbolicTraits.contains(.monoSpace) ?? true)
+        XCTAssertNil(textView.textStorage?.attribute(.backgroundColor,
+                                                     at: codeRange.location,
+                                                     effectiveRange: nil))
+    }
+
+    func testStylingAttributesDoNotBecomeAnUndoStep() {
+        _ = NSApplication.shared
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        textView.allowsUndo = true
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+                              styleMask: [.titled],
+                              backing: .buffered,
+                              defer: false)
+        window.contentView = textView
+        window.makeFirstResponder(textView)
+        window.makeKeyAndOrderFront(nil)
+
+        textView.string = "Hello"
+        textView.undoManager?.removeAllActions()
+        textView.insertText(" world", replacementRange: NSRange(location: 5, length: 0))
+
+        let styler = MarkdownStyler()
+        styler.style(textView, baseFont: .systemFont(ofSize: 13), enabled: true, force: true)
+        textView.undoManager?.undo()
+
+        XCTAssertEqual(textView.string, "Hello")
+    }
+}

@@ -1,0 +1,49 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Swift Package Manager / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcresult
+*.xcuserstate
+*.xcscmblueprint
+xcuserdata/
+
+# Build and packaging output
+build/
+dist/
+*.dmg
+*.app
+*.icns
+*.iconset/
+
+# Test and coverage artifacts
+.coverage
+*.profraw
+*.profdata
+
+# Local agent/tooling configuration
+.agents/
+.opencode/
+.minimax/
+skills-lock.json
+.vscode/
+.idea/
+
+# Scratch files
+repomix-output.xml
+11389
+11446
+Pasted 2026-11-27 at 10.46.50 PM.tiff
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
