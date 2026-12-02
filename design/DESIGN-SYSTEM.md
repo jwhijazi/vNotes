@@ -279,7 +279,8 @@ Rules:
 
 ## Icon
 
-The app icon is drawn by `Sources/vnotes-icon`. SF Symbols only in the UI,
+The app icon is an Icon Composer document at `Icon/AppIcon.icon`, compiled by
+`tools/make_icon.sh`. SF Symbols only in the UI,
 monochrome, each with a `.help` and an accessibility label. Icon-only
 controls get a 20 × 20 pt minimum hit area. Brand color belongs in the app
 icon, the About panel, and the shared empty-state badge, never in chrome.

@@ -20,8 +20,6 @@ let package = Package(
         ]),
         // The shipping app: SwiftUI shell + views.
         .executableTarget(name: "vNotes", dependencies: ["vNotesKit"]),
-        // Dev tool that renders the app icon (.png set -> .icns).
-        .executableTarget(name: "vnotes-icon"),
         .testTarget(name: "vNotesTests", dependencies: ["vNotesKit"])
     ]
 )

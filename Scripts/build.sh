@@ -57,11 +57,11 @@ for bundle in "$BIN_DIR"/*.bundle; do
 done
 shopt -u nullglob
 
-echo "==> Generating icon"
-ICONSET="$BUILD_DIR/AppIcon.iconset"
-rm -rf "$ICONSET"
-swift run -c release vnotes-icon "$ICONSET" >/dev/null
-iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
+echo "==> Compiling icon"
+ICON_OUT="$BUILD_DIR/icon"
+"$ROOT/tools/make_icon.sh" "$ICON_OUT"
+cp "$ICON_OUT/Assets.car" "$CONTENTS/Resources/Assets.car"
+cp "$ICON_OUT/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 
 sed "s/__VERSION__/$VERSION/g" "$ROOT/Scripts/Info.plist" > "$CONTENTS/Info.plist"
 

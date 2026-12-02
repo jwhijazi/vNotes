@@ -39,6 +39,12 @@ for bundle in "$BIN_DIR"/*.bundle; do
 done
 shopt -u nullglob
 
+echo "==> Compiling icon"
+ICON_OUT="$BUILD_DIR/icon"
+"$ROOT/tools/make_icon.sh" "$ICON_OUT"
+cp "$ICON_OUT/Assets.car" "$CONTENTS/Resources/Assets.car"
+cp "$ICON_OUT/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
+
 if [ -f "$ROOT/Scripts/Info.plist" ]; then
   cp "$ROOT/Scripts/Info.plist" "$CONTENTS/Info.plist"
 else

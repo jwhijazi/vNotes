@@ -105,6 +105,8 @@ it stays readable by any other Markdown editor.
 
 ```
 Package.swift
+Icon/
+  AppIcon.icon/      Icon Composer source (icon.json + SVG layers)
 Sources/
   vNotes/            the @main SwiftUI app (window, scenes, app delegate)
   vNotesKit/         models, services, AppKit editor and SwiftUI views
@@ -112,9 +114,9 @@ Sources/
     Services/        library, folders, tags, snapshots, search, Markdown renderer
     Editor/          NSTextView bridge and the find/replace controller
     Views/           tabs, editor area, find bar, search, organize panel, history, settings
-  vnotes-icon/       dev tool that renders the app icon
 Tests/vNotesTests/   unit tests + offscreen window snapshots
 Scripts/             build.sh, run.sh, Info.plist
+tools/               make_icon.sh, icon_review.sh, icon_sheet.swift
 ```
 
 ### Why a library target
