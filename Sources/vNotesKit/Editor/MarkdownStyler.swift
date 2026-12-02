@@ -45,18 +45,29 @@ final class MarkdownStyler {
         storage.beginEditing()
         storage.setAttributes(baseAttributes, range: fullRange)
         storage.addAttribute(.paragraphStyle, value: paragraphStyle, range: fullRange)
+        var codeBlocks: [NSRange] = []
         if enabled, fullRange.length > 0 {
-            applyMarkdown(to: storage, baseFont: baseFont)
+            codeBlocks = applyMarkdown(to: storage,
+                                       baseFont: baseFont,
+                                       baseParagraphStyle: paragraphStyle)
         }
         storage.endEditing()
+
+        if let noteTextView = textView as? NoteTextView {
+            noteTextView.codeBlockRanges = codeBlocks
+        }
     }
 
     // MARK: - Blocks
 
-    private func applyMarkdown(to storage: NSTextStorage, baseFont: NSFont) {
+    private func applyMarkdown(to storage: NSTextStorage,
+                               baseFont: NSFont,
+                               baseParagraphStyle: NSParagraphStyle) -> [NSRange] {
         let ns = storage.string as NSString
         var cursor = 0
         var inFence = false
+        var fenceStart: NSRange?
+        var codeBlocks: [NSRange] = []
 
         while cursor < ns.length {
             let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
@@ -69,8 +80,18 @@ final class MarkdownStyler {
             let trimmed = ns.substring(with: trimmedRange)
 
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                inFence.toggle()
                 setColor(.tertiaryLabelColor, range: trimmedRange, in: storage)
+                if inFence {
+                    inFence = false
+                    if let start = fenceStart {
+                        codeBlocks.append(NSRange(location: start.location,
+                                                  length: NSMaxRange(lineRange) - start.location))
+                        fenceStart = nil
+                    }
+                } else {
+                    inFence = true
+                    fenceStart = lineRange
+                }
                 continue
             }
 
@@ -124,6 +145,45 @@ final class MarkdownStyler {
             }
 
             applyInline(to: storage, in: trimmedRange, fallback: baseFont)
+        }
+
+        if let start = fenceStart, ns.length > start.location {
+            codeBlocks.append(NSRange(location: start.location, length: ns.length - start.location))
+        }
+        applyCodeBlockParagraphs(codeBlocks, to: storage, base: baseParagraphStyle)
+        return codeBlocks
+    }
+
+    /// Insets the text of a fenced block so the panel has padding, and adds the
+    /// space above and below the panel. Only the first and last line carry the
+    /// vertical spacing, so the code lines stay tight.
+    private func applyCodeBlockParagraphs(_ blocks: [NSRange],
+                                          to storage: NSTextStorage,
+                                          base: NSParagraphStyle) {
+        guard !blocks.isEmpty else { return }
+        let ns = storage.string as NSString
+
+        for block in blocks {
+            var lines: [NSRange] = []
+            var cursor = block.location
+            let end = NSMaxRange(block)
+            while cursor < end {
+                let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
+                let lineEnd = min(NSMaxRange(lineRange), end)
+                lines.append(NSRange(location: cursor, length: lineEnd - cursor))
+                cursor = NSMaxRange(lineRange)
+            }
+
+            for (index, lineRange) in lines.enumerated() {
+                let style = (base.mutableCopy() as? NSMutableParagraphStyle)
+                    ?? NSMutableParagraphStyle()
+                style.headIndent = CodeBlockStyle.horizontalInset
+                style.firstLineHeadIndent = CodeBlockStyle.horizontalInset
+                style.tailIndent = -CodeBlockStyle.horizontalInset
+                style.paragraphSpacingBefore = index == 0 ? CodeBlockStyle.blockSpacing : 0
+                style.paragraphSpacing = index == lines.count - 1 ? CodeBlockStyle.blockSpacing : 0
+                storage.addAttribute(.paragraphStyle, value: style, range: lineRange)
+            }
         }
     }
 

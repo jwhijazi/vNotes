@@ -122,6 +122,40 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertEqual(font?.pointSize, 11)
     }
 
+    func testCodeBlockIsTaggedForThePanelAndPadded() {
+        let source = """
+        ```swift
+        let x = 1
+        ```
+        """
+        let rendered = MarkdownRenderer.render(source, baseFont: .systemFont(ofSize: 13))
+        let ns = rendered.string as NSString
+        let labelRange = ns.range(of: "SWIFT")
+        let codeRange = ns.range(of: "let x = 1")
+
+        XCTAssertNotNil(rendered.attribute(.vNotesCodeBlock, at: labelRange.location, effectiveRange: nil))
+        XCTAssertNotNil(rendered.attribute(.vNotesCodeBlock, at: codeRange.location, effectiveRange: nil))
+
+        let labelStyle = rendered.attribute(.paragraphStyle,
+                                            at: labelRange.location,
+                                            effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(labelStyle?.headIndent, CodeBlockStyle.horizontalInset)
+        XCTAssertEqual(labelStyle?.tailIndent, -CodeBlockStyle.horizontalInset)
+        XCTAssertEqual(labelStyle?.lineSpacing, 3)
+        XCTAssertEqual(labelStyle?.paragraphSpacingBefore, CodeBlockStyle.blockSpacing)
+
+        let codeStyle = rendered.attribute(.paragraphStyle,
+                                           at: codeRange.location,
+                                           effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(codeStyle?.paragraphSpacing, CodeBlockStyle.blockSpacing)
+    }
+
+    func testInlineCodeIsNotATaggedBlock() {
+        let rendered = MarkdownRenderer.render("use `code` here", baseFont: .systemFont(ofSize: 13))
+        let range = (rendered.string as NSString).range(of: "code")
+        XCTAssertNil(rendered.attribute(.vNotesCodeBlock, at: range.location, effectiveRange: nil))
+    }
+
     func testLinksUseTheProvidedColor() {
         let rendered = MarkdownRenderer.render("see [the docs](https://example.com)",
                                                baseFont: .systemFont(ofSize: 13),

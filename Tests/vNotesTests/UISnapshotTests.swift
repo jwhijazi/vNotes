@@ -382,6 +382,13 @@ final class UISnapshotTests: XCTestCase {
     - Write the release notes
     - Test the disk image
 
+    And a code block:
+
+    ```swift
+    let answer = 42
+    print(answer)
+    ```
+
     > Remember to tag the release before pushing.
     """
 

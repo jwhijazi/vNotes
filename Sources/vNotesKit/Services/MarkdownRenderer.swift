@@ -168,21 +168,41 @@ public enum MarkdownRenderer {
             ofSize: MarkdownTypeScale.codeSize(basePointSize: baseFont.pointSize),
             weight: .regular
         )
-        var body = lines.joined(separator: "\n")
-        if !body.isEmpty { body += "\n" }
-        let result = NSMutableAttributedString(string: body, attributes: [
-            .font: font,
-            .foregroundColor: NSColor.textColor,
-            .backgroundColor: codeBackgroundColor
-        ])
+
+        // The language label and every code line are paragraphs of their own,
+        // so the panel can add padding on the sides and spacing at the ends.
+        var entries: [(text: String, attributes: [NSAttributedString.Key: Any])] = []
         if !language.isEmpty {
-            result.insert(NSAttributedString(string: language.uppercased() + "\n", attributes: [
-                .font: NSFont.systemFont(
+            entries.append((
+                language.uppercased(),
+                [.font: NSFont.systemFont(
                     ofSize: MarkdownTypeScale.codeLabelSize(basePointSize: baseFont.pointSize),
                     weight: .semibold
                 ),
-                .foregroundColor: NSColor.tertiaryLabelColor
-            ]), at: 0)
+                 .foregroundColor: NSColor.tertiaryLabelColor]
+            ))
+        }
+        for line in lines {
+            entries.append((line, [.font: font, .foregroundColor: NSColor.textColor]))
+        }
+        if entries.isEmpty {
+            entries.append(("", [.font: font, .foregroundColor: NSColor.textColor]))
+        }
+
+        let result = NSMutableAttributedString()
+        for (index, entry) in entries.enumerated() {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = 3
+            style.headIndent = CodeBlockStyle.horizontalInset
+            style.firstLineHeadIndent = CodeBlockStyle.horizontalInset
+            style.tailIndent = -CodeBlockStyle.horizontalInset
+            style.paragraphSpacingBefore = index == 0 ? CodeBlockStyle.blockSpacing : 0
+            style.paragraphSpacing = index == entries.count - 1 ? CodeBlockStyle.blockSpacing : 0
+
+            var attributes = entry.attributes
+            attributes[.paragraphStyle] = style
+            attributes[.vNotesCodeBlock] = true
+            result.append(NSAttributedString(string: entry.text + "\n", attributes: attributes))
         }
         return result
     }
@@ -267,7 +287,7 @@ public enum MarkdownRenderer {
                 output.append(NSAttributedString(string: codeText, attributes: base.merging([
                     .font: NSFont.monospacedSystemFont(ofSize: baseFontSize(base), weight: .regular),
                     .foregroundColor: NSColor.labelColor,
-                    .backgroundColor: codeBackgroundColor
+                    .backgroundColor: CodeBlockStyle.fill
                 ]) { _, new in new }))
             case .bold:
                 flush()
@@ -381,16 +401,6 @@ public enum MarkdownRenderer {
     private static func italicFont(_ size: CGFloat) -> NSFont {
         let descriptor = NSFont.systemFont(ofSize: size).fontDescriptor.withSymbolicTraits(.italic)
         return NSFont(descriptor: descriptor, size: size) ?? NSFont.systemFont(ofSize: size)
-    }
-
-    private static var codeBackgroundColor: NSColor {
-        if let asset = NSColor(named: "vNotesCodeBackground") { return asset }
-        return NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return isDark
-                ? NSColor.white.withAlphaComponent(0.08)
-                : NSColor.black.withAlphaComponent(0.06)
-        }
     }
 }
 

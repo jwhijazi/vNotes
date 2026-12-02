@@ -38,8 +38,26 @@ public struct TextViewRepresentable: NSViewRepresentable {
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
-        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+
+        // Same setup as `NSTextView.scrollableTextView()`, with the subclass
+        // that draws the fenced-code panels behind the text.
+        let textView = NoteTextView(frame: .zero)
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                  height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.containerSize = NSSize(width: 0,
+                                                       height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        scrollView.documentView = textView
 
         textView.delegate = context.coordinator
         textView.identifier = NSUserInterfaceItemIdentifier(documentID.uuidString)
@@ -53,12 +71,9 @@ public struct TextViewRepresentable: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
-        textView.autoresizingMask = [.width]
         textView.textContainerInset = NSSize(width: 20, height: 20)
         textView.backgroundColor = .textBackgroundColor
         textView.drawsBackground = true
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.lineFragmentPadding = 0
         textView.setContentHuggingPriority(.defaultLow, for: .vertical)
         textView.font = font
@@ -239,6 +254,7 @@ public struct TextViewRepresentable: NSViewRepresentable {
 
             guard abs(textView.textContainerInset.width - horizontalInset) > 0.5 else { return }
             textView.textContainerInset = NSSize(width: horizontalInset, height: 20)
+            textView.needsDisplay = true
         }
 
         @objc func scrollViewFrameDidChange(_ notification: Notification) {

@@ -71,6 +71,77 @@ final class MarkdownStylerTests: XCTestCase {
         XCTAssertEqual(fenceColor, .tertiaryLabelColor)
     }
 
+    func testFencedCodeGivesTheViewAPanelRangeAndPadding() {
+        let textView = NoteTextView()
+        textView.string = "Before\n\n```swift\nlet x = 1\n```\n\nAfter"
+        let bodyStyle = NSMutableParagraphStyle()
+        bodyStyle.lineSpacing = 3
+        textView.defaultParagraphStyle = bodyStyle
+        let styler = MarkdownStyler()
+        styler.style(textView,
+                     baseFont: .systemFont(ofSize: 13),
+                     enabled: true,
+                     force: true)
+
+        let ns = textView.string as NSString
+        let codeRange = ns.range(of: "let x = 1")
+        let closingFence = ns.range(of: "```", options: .backwards)
+        XCTAssertEqual(textView.codeBlockRanges.count, 1)
+
+        let block = textView.codeBlockRanges[0]
+        XCTAssertTrue(NSLocationInRange(codeRange.location, block))
+        XCTAssertTrue(NSLocationInRange(closingFence.location, block))
+
+        let codeStyle = textView.textStorage?.attribute(.paragraphStyle,
+                                                        at: codeRange.location,
+                                                        effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(codeStyle?.headIndent, CodeBlockStyle.horizontalInset)
+        XCTAssertEqual(codeStyle?.firstLineHeadIndent, CodeBlockStyle.horizontalInset)
+        XCTAssertEqual(codeStyle?.tailIndent, -CodeBlockStyle.horizontalInset)
+        XCTAssertEqual(codeStyle?.lineSpacing, 3)
+
+        let firstStyle = textView.textStorage?.attribute(.paragraphStyle,
+                                                         at: block.location,
+                                                         effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(firstStyle?.paragraphSpacingBefore, CodeBlockStyle.blockSpacing)
+
+        let lastStyle = textView.textStorage?.attribute(.paragraphStyle,
+                                                        at: closingFence.location,
+                                                        effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(lastStyle?.paragraphSpacing, CodeBlockStyle.blockSpacing)
+    }
+
+    func testUnclosedFenceStillGetsAPanel() {
+        let textView = NoteTextView()
+        textView.string = "Intro\n\n```\nlet x = 1"
+        let styler = MarkdownStyler()
+        styler.style(textView,
+                     baseFont: .systemFont(ofSize: 13),
+                     enabled: true,
+                     force: true)
+
+        XCTAssertEqual(textView.codeBlockRanges.count, 1)
+        let ns = textView.string as NSString
+        XCTAssertEqual(NSMaxRange(textView.codeBlockRanges[0]), ns.length)
+    }
+
+    func testTurningStylingOffRemovesCodePanels() {
+        let textView = NoteTextView()
+        textView.string = "```swift\nlet x = 1\n```"
+        let styler = MarkdownStyler()
+        styler.style(textView,
+                     baseFont: .systemFont(ofSize: 13),
+                     enabled: true,
+                     force: true)
+        XCTAssertFalse(textView.codeBlockRanges.isEmpty)
+
+        styler.style(textView,
+                     baseFont: .systemFont(ofSize: 13),
+                     enabled: false,
+                     force: true)
+        XCTAssertTrue(textView.codeBlockRanges.isEmpty)
+    }
+
     func testTurningStylingOffClearsMarkdownAttributes() {
         let textView = styled("# Heading with `code`", enabled: false)
         let headingRange = (textView.string as NSString).range(of: "Heading")

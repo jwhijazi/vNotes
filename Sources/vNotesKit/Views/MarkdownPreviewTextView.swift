@@ -131,12 +131,24 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = 3
             let fullRange = NSRange(location: 0, length: rendered.length)
+            var codeBlocks: [NSRange] = []
             if fullRange.length > 0 {
-                rendered.addAttribute(.paragraphStyle, value: paragraph, range: fullRange)
+                // Code blocks carry their own paragraph style with the panel's
+                // padding, so the body style must not overwrite it.
+                rendered.enumerateAttribute(.vNotesCodeBlock,
+                                            in: fullRange,
+                                            options: []) { value, range, _ in
+                    if value != nil {
+                        codeBlocks.append(range)
+                    } else {
+                        rendered.addAttribute(.paragraphStyle, value: paragraph, range: range)
+                    }
+                }
             }
 
             textView.defaultParagraphStyle = paragraph
             textView.textStorage?.setAttributedString(rendered)
+            textView.codeBlockRanges = codeBlocks
             textView.linkTextAttributes = [
                 .foregroundColor: linkColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue,
@@ -423,7 +435,25 @@ final class LinkPreviewTextView: NSTextView {
     var onHover: ((NSPoint) -> Void)?
     var onExit: (() -> Void)?
 
+    /// Character ranges of the fenced blocks the preview drew as panels.
+    var codeBlockRanges: [NSRange] = [] {
+        didSet {
+            guard oldValue != codeBlockRanges else { return }
+            needsDisplay = true
+        }
+    }
+
     private var linkTrackingArea: NSTrackingArea?
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        CodeBlockPanel.draw(codeBlockRanges, in: self)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

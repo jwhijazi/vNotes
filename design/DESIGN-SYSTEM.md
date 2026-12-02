@@ -135,6 +135,7 @@ or `useMarkdownStyling` changes.
 | `AccentColor.text(for:isDark:)` | Link titles, underlined. |
 | Monospaced base font | Inline code and fenced code. |
 | 6–8% label background | Inline code fill. |
+| `CodeBlockStyle` | Fenced code panel: 8 pt radius, 12 pt side inset, 10 pt top and bottom, 18 pt from the text around it. The editor and preview share it. |
 | `.secondaryLabelColor` | Blockquote text. |
 
 No rainbow syntax. One accent, one muted marker color, and the person's own
