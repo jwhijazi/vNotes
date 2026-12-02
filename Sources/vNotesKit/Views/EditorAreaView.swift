@@ -16,7 +16,7 @@ struct EditorAreaView: View {
 
             if let document = store.selectedDocument {
                 if store.isPreviewEnabled {
-                    MarkdownPreviewView(document: document)
+                    MarkdownPreviewView(document: document, controller: store.editor)
                         .id(document.id)
                 } else {
                     TextViewRepresentable(

@@ -44,7 +44,7 @@ swift test                # runs the unit + UI snapshot tests
 - **Live Markdown styling** — markers dim, headings bold, links follow the accent, and code is monospaced while you type. Turn it off in Settings > Editor.
 - **Clickable links and hover previews** — preview links open in your browser; hover one for a compact card with its title, description, site, and Open Link button.
 - **Search highlighting** — matched text is accent-bold in results, and the toolbar always shows your folder, tag, or result count.
-- **Accent colors** — follow your Mac, or choose Plum or Garnet in Settings > Appearance.
+- **Accent colors** — follow your Mac, or choose Plum, Garnet, Ocean, Forest, Amber, or Rose in Settings > Appearance.
 - **Two ways to open notes** — a built-in library *and* File ▸ Open for any
   `.txt` / `.md` file on disk. Drag & drop files onto the window too.
 - **Autosave** — saves while you type (configurable delay), with a dot on the

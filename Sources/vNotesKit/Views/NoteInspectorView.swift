@@ -143,26 +143,40 @@ private struct NoteInspectorContent: View {
     }
 
     private var folderMenu: some View {
-        Picker("Folder", selection: folderSelection) {
-            Text("No Folder").tag(URL?.none)
+        Menu {
+            Button("No Folder") { store.move(document, to: nil) }
+            Divider()
             ForEach(store.folders()) { folder in
-                Text(folder.name).tag(Optional(folder.url))
+                Button {
+                    store.move(document, to: folder.url)
+                } label: {
+                    if store.folder(of: document) == folder.url {
+                        Label(folder.name, systemImage: "checkmark")
+                    } else {
+                        Text(folder.name)
+                    }
+                }
             }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text(store.folder(of: document)?.lastPathComponent ?? "No Folder")
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
         }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .controlSize(.small)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
-    }
-
-    private var folderSelection: Binding<URL?> {
-        Binding(
-            get: { store.folder(of: document) },
-            set: { newFolder in
-                guard newFolder != store.folder(of: document) else { return }
-                store.move(document, to: newFolder)
-            }
-        )
+        .accessibilityLabel("Folder")
+        .accessibilityValue(store.folder(of: document)?.lastPathComponent ?? "No Folder")
     }
 
     private var tagsEditor: some View {

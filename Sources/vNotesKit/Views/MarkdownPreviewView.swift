@@ -6,13 +6,15 @@ struct MarkdownPreviewView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var themeStore = ThemeStore.shared
     @ObservedObject var document: NoteDocument
+    let controller: EditorController
 
     var body: some View {
         MarkdownPreviewTextView(source: document.content,
                                 baseFont: baseFont,
                                 linkColor: linkColor,
                                 maxContentWidth: contentWidth,
-                                styleKey: themeStore.accent.rawValue)
+                                styleKey: themeStore.accent.rawValue,
+                                controller: controller)
             .background(Color(nsColor: .textBackgroundColor))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

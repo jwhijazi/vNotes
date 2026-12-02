@@ -17,8 +17,11 @@ public final class EditorController: ObservableObject {
     @Published public var focusRequest = 0
     /// Set when the bar is restored at launch, so it does not steal focus.
     public var suppressFindFocusOnAppear = false
+    /// True while the rendered Markdown preview is the find target.
+    @Published public private(set) var isPreviewActive = false
 
     private weak var textView: NSTextView?
+    private weak var previewTextView: NSTextView?
     private var pendingMatch: (query: String, content: String, line: Int?)?
     private var pendingFocus: (documentID: UUID, content: String)?
     /// Where the caret was when the find bar opened. Typing a query searches
@@ -29,19 +32,19 @@ public final class EditorController: ObservableObject {
 
     /// Shows the find bar and moves focus into the search field.
     public func showFindBar() {
-        findAnchor = textView?.selectedRange().location
+        findAnchor = activeTextView?.selectedRange().location
         findVisible = true
         focusRequest += 1
     }
 
-    /// Hides the find bar and hands focus back to the editor.
+    /// Hides the find bar and hands focus back to the editor or preview.
     public func dismissFindBar() {
         findVisible = false
         statusMessage = ""
         currentMatchIndex = 0
         findAnchor = nil
-        if let textView, textView.window != nil {
-            textView.window?.makeFirstResponder(textView)
+        if let activeTextView, activeTextView.window != nil {
+            activeTextView.window?.makeFirstResponder(activeTextView)
         }
     }
 
@@ -54,6 +57,32 @@ public final class EditorController: ObservableObject {
         applyFocusIfPossible()
     }
 
+    /// Uses the rendered preview as the find target. The preview is read-only,
+    /// so find selects matches but replace stays in the source editor.
+    public func attachPreview(_ textView: NSTextView) {
+        if previewTextView !== textView {
+            previewTextView = textView
+            if !isPreviewActive {
+                isPreviewActive = true
+            }
+            refreshMatchCount()
+        }
+        applyPendingMatchIfPossible()
+    }
+
+    public func detachPreview(_ textView: NSTextView) {
+        guard previewTextView === textView else { return }
+        previewTextView = nil
+        isPreviewActive = false
+        refreshMatchCount()
+    }
+
+    /// The view the find bar searches: the preview while it is shown,
+    /// otherwise the source editor.
+    private var activeTextView: NSTextView? {
+        previewTextView ?? textView
+    }
+
     /// Moves focus into the editor after a new note or an explicit switch.
     /// The request waits for the text view that belongs to this document.
     public func requestFocus(for documentID: UUID, content: String) {
@@ -62,7 +91,10 @@ public final class EditorController: ObservableObject {
     }
 
     public func detach(_ textView: NSTextView) {
-        if self.textView === textView { self.textView = nil }
+        if self.textView === textView {
+            self.textView = nil
+            refreshMatchCount()
+        }
     }
 
     // MARK: - Caret
@@ -94,7 +126,7 @@ public final class EditorController: ObservableObject {
     // MARK: - Find
 
     public func findNext(forward: Bool = true) {
-        guard let textView, !findQuery.isEmpty else {
+        guard let textView = activeTextView, !findQuery.isEmpty else {
             statusMessage = ""
             matchCount = 0
             currentMatchIndex = 0
@@ -116,7 +148,7 @@ public final class EditorController: ObservableObject {
 
     public func updateQuery() {
         statusMessage = ""
-        guard let textView, !findQuery.isEmpty else {
+        guard let textView = activeTextView, !findQuery.isEmpty else {
             matchCount = 0
             currentMatchIndex = 0
             return
@@ -128,6 +160,10 @@ public final class EditorController: ObservableObject {
     }
 
     public func replaceCurrent() {
+        guard previewTextView == nil else {
+            statusMessage = "Switch to editing to replace"
+            return
+        }
         guard let textView, !findQuery.isEmpty else { return }
         let selection = textView.selectedRange()
         let ns = textView.string as NSString
@@ -151,6 +187,10 @@ public final class EditorController: ObservableObject {
     }
 
     public func replaceAll() {
+        guard previewTextView == nil else {
+            statusMessage = "Switch to editing to replace"
+            return
+        }
         guard let textView, !findQuery.isEmpty else { return }
         let ns = textView.string as NSString
         let options: NSString.CompareOptions = caseSensitive ? [.literal] : [.caseInsensitive, .literal]
@@ -183,7 +223,7 @@ public final class EditorController: ObservableObject {
 
     /// Selects the first occurrence of `query` in the document (used by global search).
     public func selectFirstMatch(of query: String) {
-        selectMatch(of: query, line: nil, in: textView?.string ?? "")
+        selectMatch(of: query, line: nil, in: activeTextView?.string ?? "")
     }
 
     /// Selects a match only when the attached text view holds `content`. When a
@@ -208,15 +248,18 @@ public final class EditorController: ObservableObject {
     }
 
     private func applyPendingMatchIfPossible() {
-        guard let pendingMatch, let textView else { return }
-        guard textView.string == pendingMatch.content else { return }
+        guard let pendingMatch, let textView = activeTextView else { return }
+        let isPreview = previewTextView != nil
+        guard isPreview || textView.string == pendingMatch.content else { return }
         self.pendingMatch = nil
 
         let ns = textView.string as NSString
         let options: NSString.CompareOptions = [.caseInsensitive, .literal]
         var range = NSRange(location: NSNotFound, length: 0)
 
-        if let line = pendingMatch.line {
+        // Source line numbers do not map onto the rendered preview. The
+        // preview finds the first visible occurrence instead.
+        if !isPreview, let line = pendingMatch.line {
             var lineNumber = 1
             var location = 0
             while location < ns.length {
@@ -253,7 +296,7 @@ public final class EditorController: ObservableObject {
     }
 
     private func searchRange(from start: Int, forward: Bool) -> NSRange? {
-        guard let textView else { return nil }
+        guard let textView = activeTextView else { return nil }
         let ns = textView.string as NSString
         guard ns.length > 0 else { return nil }
         let options: NSString.CompareOptions = caseSensitive ? [.literal] : [.caseInsensitive, .literal]
@@ -272,9 +315,9 @@ public final class EditorController: ObservableObject {
     }
 
     private func refreshMatchCount() {
-        guard let textView, !findQuery.isEmpty else {
-            matchCount = 0
-            currentMatchIndex = 0
+        guard let textView = activeTextView, !findQuery.isEmpty else {
+            if matchCount != 0 { matchCount = 0 }
+            if currentMatchIndex != 0 { currentMatchIndex = 0 }
             return
         }
         let ns = textView.string as NSString
@@ -288,8 +331,9 @@ public final class EditorController: ObservableObject {
             let nextLocation = NSMaxRange(found)
             search = NSRange(location: nextLocation, length: ns.length - nextLocation)
         }
-        matchCount = ranges.count
+        if matchCount != ranges.count { matchCount = ranges.count }
         let selection = textView.selectedRange()
-        currentMatchIndex = ranges.firstIndex(where: { NSEqualRanges($0, selection) }).map { $0 + 1 } ?? 0
+        let index = ranges.firstIndex(where: { NSEqualRanges($0, selection) }).map { $0 + 1 } ?? 0
+        if currentMatchIndex != index { currentMatchIndex = index }
     }
 }

@@ -33,8 +33,9 @@ relaunch comes up with the chosen palette and accent.
 System follows the Mac. Light and Dark pin the app to one palette; the Mac can
 still change and vNotes stays put.
 
-No theme palettes. Purple and Garnet are accents, not appearances; they never
-change the window, sidebar, editor, or text background. One accent at a time.
+No theme palettes. Plum, Garnet, Ocean, Forest, Amber, and Rose are accents,
+not appearances; they never change the window, sidebar, editor, or text
+background. One accent at a time.
 
 ## Color
 
@@ -63,8 +64,8 @@ desktop tint; a colored state is opaque.
 - SwiftUI views read `Palette.accent` and `Palette.accentText`. AppKit views
   read `Palette.accentNSColor` and `AccentColor.text(for:isDark:)`, so the
   editor caret and Markdown links follow the same accent.
-- Red is destructive or error. A brand Garnet stays clearly distinct from
-  destructive red and is never a status color.
+- Red is destructive or error. Brand Garnet and Rose stay clearly distinct from
+  destructive red and are never status colors.
 - A brand accent ships light, dark, and Increase Contrast variants, with System
   as the default choice.
 
@@ -93,6 +94,10 @@ The inspector is a `List` with one row containing the card stack. Keep it a
 `List`, not a plain `ScrollView`: on macOS 26, AppKit-backed controls (`Picker`,
 `TextField`) inside a SwiftUI `ScrollView` in the inspector can stop receiving
 clicks even though they draw and respond to accessibility actions.
+
+The folder control is a borderless menu with a folder icon, the folder name in
+`.primary`, and a chevron in `.secondary`. Never style it as an accent pill or
+a tag chip.
 
 ## Radius
 
@@ -160,6 +165,11 @@ type size.
 The toolbar subtitle is always present: the current folder, `#tag`, All Notes, or
 the search result count.
 
+Find in the open note uses the source editor while editing and the preview's
+rendered `NSTextView` in Markdown preview. Replace is editing-only: in preview
+the replace field and buttons disable, and the bar says "Switch to editing to
+replace".
+
 ## Preview and links
 
 `MarkdownPreviewTextView` is a read-only `NSTextView`. `MarkdownRenderer` sets
@@ -187,7 +197,7 @@ Five tabs, each one grouped `Form`, 520 pt wide:
 | Tab | Holds | Symbol |
 |---|---|---|
 | General | Status bar, library, saving, restore defaults | `gearshape` |
-| Appearance | System / Light / Dark, Accent (System, Plum, Garnet) | `paintpalette` |
+| Appearance | System / Light / Dark, Accent (System, Plum, Garnet, Ocean, Forest, Amber, Rose) | `paintpalette` |
 | Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
 | Speech | Voice model, voice, speed | `waveform` |
 | Shortcuts | Every key command | `keyboard` |
@@ -196,8 +206,12 @@ Rules that apply to every tab:
 
 - Settings apply at once. No Save, Apply, or Cancel.
 - The window reopens on the tab the person last used (`vNotes.settingsTab`).
-- Two to five choices are radio buttons; beyond that a menu `Picker`.
-- Help text goes in the section footer, never in a row label.
+- Two to five non-visual choices are radio buttons; beyond that a menu `Picker`.
+- Accent uses a visual grid, max four cards per row. Each card is a mini window
+  preview with the accent selection bar, the accent name, and an accent border
+  plus checkmark when selected. Never use an accent-filled card.
+- Help text goes in the section footer, never in a row label. Section footers
+  align leading; `LabeledContent` values align trailing.
 - A label says what the setting does, as a statement.
 - Trailing values line up. Use `LabeledContent`.
 - No control has a focus ring when the window opens.
@@ -247,8 +261,8 @@ Rules:
   date yields to the ••• menu; never stack an excerpt, folder, and date.
 - Active filter icons use `Palette.accent`; inactive icons use `.secondary`.
 - The `List` owns selection, keyboard navigation, and VoiceOver. System keeps
-  the native selection pill; Plum and Garnet fill the selected note row with
-  `Palette.accent`.
+  the native selection pill; every brand accent fills the selected note row
+  with `Palette.accent`.
 
 ## Empty states
 
@@ -298,7 +312,7 @@ Rules:
   icon for an accent `waveform`. Both mark the same thing: this is the note
   being read.
 - A selected sidebar row uses `Palette.onAccent` for the waveform, so it stays
-  visible on the system selection pill and on a Plum or Garnet row fill.
+  visible on the system selection pill and on any brand accent row fill.
 - The waveform uses the variable-color symbol effect. With Reduce Motion on, it
   stops animating.
 - There is no ring or glow around the note body while it is read.

@@ -146,46 +146,25 @@ public struct PreferencesView: View {
             } header: {
                 Text("Appearance")
             } footer: {
-                Text(themeStore.appearance.explanation)
+                footerText(themeStore.appearance.explanation)
             }
 
             Section {
-                Picker("Accent", selection: accentSelection) {
-                    ForEach(AccentChoice.allCases) { choice in
-                        Label {
-                            Text(choice.displayName)
-                        } icon: {
-                            Circle()
-                                .fill(choice.swatchColor)
-                                .frame(width: 10, height: 10)
-                                .overlay(Circle().strokeBorder(.quaternary, lineWidth: 0.5))
-                        }
-                        .tag(choice)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
+                AccentGrid(themeStore: themeStore)
             } header: {
                 Text("Accent")
             } footer: {
-                Text(themeStore.accent.explanation)
+                footerText(themeStore.accent.explanation)
             }
         }
         .formStyle(.grouped)
-        .frame(height: 400, alignment: .top)
+        .frame(height: 520, alignment: .top)
     }
 
     private var appearanceSelection: Binding<Appearance> {
         Binding(
             get: { themeStore.appearance },
             set: { themeStore.appearance = $0 }
-        )
-    }
-
-    private var accentSelection: Binding<AccentChoice> {
-        Binding(
-            get: { themeStore.accent },
-            set: { themeStore.accent = $0 }
         )
     }
 
@@ -217,7 +196,7 @@ public struct PreferencesView: View {
             } header: {
                 Text("Typography")
             } footer: {
-                Text("Comfortable keeps prose near 700 points and centered. Turn it off for large tables or code.")
+                footerText("Comfortable keeps prose near 700 points and centered. Turn it off for large tables or code.")
             }
 
             Section {
@@ -226,7 +205,7 @@ public struct PreferencesView: View {
             } header: {
                 Text("Markdown")
             } footer: {
-                Text("Dims syntax markers, bolds headings, and accents links while you type. Turn it off for plain text.")
+                footerText("Dims syntax markers, bolds headings, and accents links while you type. Turn it off for plain text.")
             }
         }
         .formStyle(.grouped)
@@ -242,7 +221,7 @@ public struct PreferencesView: View {
             } header: {
                 Text("Voice Model")
             } footer: {
-                Text(speechModelFooter)
+                footerText(speechModelFooter)
             }
 
             Section {
@@ -272,7 +251,7 @@ public struct PreferencesView: View {
             } header: {
                 Text("Voice")
             } footer: {
-                Text("The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped.")
+                footerText("The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped.")
             }
         }
         .formStyle(.grouped)
@@ -414,6 +393,18 @@ public struct PreferencesView: View {
         .frame(height: 640, alignment: .top)
     }
 
+    /// Section footers read as descriptions, so they stay on the leading edge.
+    /// macOS Form lays a footer out against the trailing edge when it is only
+    /// a `Text`, even though the value rows above it are right-aligned.
+    private func footerText(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(text)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func shortcutRow(_ name: String, _ shortcut: String) -> some View {
         LabeledContent(name) {
             Text(shortcut)
@@ -443,6 +434,133 @@ public struct PreferencesView: View {
                     .frame(width: 52, alignment: .trailing)
             }
         }
+    }
+}
+
+/// Four accent cards per row, with a small window preview.
+private struct AccentGrid: View {
+    @ObservedObject var themeStore: ThemeStore
+    @State private var hovered: AccentChoice?
+
+    private let columns = Array(
+        repeating: GridItem(.flexible(minimum: 88), spacing: 8),
+        count: 4
+    )
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+            ForEach(AccentChoice.allCases) { choice in
+                AccentCard(
+                    choice: choice,
+                    isSelected: themeStore.accent == choice,
+                    isHovered: hovered == choice
+                ) {
+                    themeStore.accent = choice
+                }
+                .onHover { isHovered in
+                    if isHovered {
+                        hovered = choice
+                    } else if hovered == choice {
+                        hovered = nil
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct AccentCard: View {
+    let choice: AccentChoice
+    let isSelected: Bool
+    let isHovered: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                preview
+
+                HStack(spacing: 4) {
+                    Text(choice.displayName)
+                        .font(.callout)
+                        .fontWeight(isSelected ? .semibold : .regular)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Palette.accentText)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(background)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isSelected ? choice.swatchColor : Color.clear, lineWidth: 2)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("Use the \(choice.displayName) accent")
+        .accessibilityLabel("\(choice.displayName) accent")
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private var background: Color {
+        if isSelected {
+            return Color.primary.opacity(0.05)
+        }
+        return isHovered ? Color.primary.opacity(0.04) : .clear
+    }
+
+    private var preview: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                previewLine(width: 18)
+                previewLine(width: 12)
+                previewLine(width: 16)
+                Spacer(minLength: 0)
+            }
+            .padding(6)
+            .frame(width: 28)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .background(Color(nsColor: .windowBackgroundColor))
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                previewLine(width: 38)
+                Capsule()
+                    .fill(choice.swatchColor)
+                    .frame(width: 46, height: 5)
+                previewLine(width: 32)
+                Spacer(minLength: 0)
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(height: 46)
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.4), lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
+    }
+
+    private func previewLine(width: CGFloat) -> some View {
+        Capsule()
+            .fill(Color.secondary.opacity(0.24))
+            .frame(width: width, height: 3)
     }
 }
 

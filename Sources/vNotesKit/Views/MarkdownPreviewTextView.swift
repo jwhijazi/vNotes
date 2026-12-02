@@ -11,6 +11,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
     let linkColor: NSColor
     let maxContentWidth: CGFloat?
     let styleKey: String
+    let controller: EditorController
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -54,6 +55,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         coordinator.textView = textView
         coordinator.scrollView = scrollView
         coordinator.maxContentWidth = maxContentWidth
+        coordinator.controller = controller
         textView.onHover = { [weak coordinator] point in
             coordinator?.hover(at: point)
         }
@@ -66,6 +68,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
                            linkColor: linkColor,
                            styleKey: styleKey,
                            force: true)
+        controller.attachPreview(textView)
         return scrollView
     }
 
@@ -74,14 +77,19 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         context.coordinator.textView = textView
         context.coordinator.scrollView = scrollView
         context.coordinator.maxContentWidth = maxContentWidth
+        context.coordinator.controller = controller
         context.coordinator.update(source: source,
                                    baseFont: baseFont,
                                    linkColor: linkColor,
                                    styleKey: styleKey)
         context.coordinator.applyReadingWidth()
+        controller.attachPreview(textView)
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        if let textView = coordinator.textView {
+            coordinator.controller?.detachPreview(textView)
+        }
         coordinator.tearDown()
     }
 
@@ -96,6 +104,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 
         weak var textView: LinkPreviewTextView?
         weak var scrollView: NSScrollView?
+        weak var controller: EditorController?
         var maxContentWidth: CGFloat?
 
         private var lastKey: Key?

@@ -55,12 +55,16 @@ public enum Appearance: String, CaseIterable, Identifiable {
 
 /// The accent the person picked in Settings > Appearance.
 ///
-/// `system` follows the Mac. `plum` and `garnet` are vNotes accents and never
+/// `system` follows the Mac. The brand accents are vNotes-only colors and never
 /// change the window, sidebar, editor, or text backgrounds.
 public enum AccentChoice: String, CaseIterable, Identifiable {
     case system
     case plum
     case garnet
+    case ocean
+    case forest
+    case amber
+    case rose
 
     public var id: String { rawValue }
 
@@ -70,6 +74,10 @@ public enum AccentChoice: String, CaseIterable, Identifiable {
         case .system: return "System"
         case .plum: return "Plum"
         case .garnet: return "Garnet"
+        case .ocean: return "Ocean"
+        case .forest: return "Forest"
+        case .amber: return "Amber"
+        case .rose: return "Rose"
         }
     }
 
@@ -82,6 +90,14 @@ public enum AccentChoice: String, CaseIterable, Identifiable {
             return "A deep violet accent for selection, links, and the caret."
         case .garnet:
             return "A muted wine accent, kept distinct from destructive red."
+        case .ocean:
+            return "A deep blue-green accent for selection, links, and the caret."
+        case .forest:
+            return "A calm green accent for selection, links, and the caret."
+        case .amber:
+            return "A warm gold accent for selection, links, and the caret."
+        case .rose:
+            return "A soft rose accent, kept distinct from destructive red."
         }
     }
 
@@ -103,6 +119,30 @@ public enum AccentChoice: String, CaseIterable, Identifiable {
                                      dark: 0xB25C70,
                                      highContrastLight: 0x6E2438,
                                      highContrastDark: 0xE0A0B0)
+        case .ocean:
+            return Self.dynamicColor(name: "vNotesOceanAccent",
+                                     light: 0x1F6F8B,
+                                     dark: 0x5FB3D0,
+                                     highContrastLight: 0x15536A,
+                                     highContrastDark: 0x9AD8EA)
+        case .forest:
+            return Self.dynamicColor(name: "vNotesForestAccent",
+                                     light: 0x2F6B4F,
+                                     dark: 0x6FB890,
+                                     highContrastLight: 0x1F4F39,
+                                     highContrastDark: 0xA6E0BE)
+        case .amber:
+            return Self.dynamicColor(name: "vNotesAmberAccent",
+                                     light: 0xD99A2B,
+                                     dark: 0xE0AE4A,
+                                     highContrastLight: 0x7A5200,
+                                     highContrastDark: 0xF2D27A)
+        case .rose:
+            return Self.dynamicColor(name: "vNotesRoseAccent",
+                                     light: 0xA84A6A,
+                                     dark: 0xD98AA5,
+                                     highContrastLight: 0x7F2F4C,
+                                     highContrastDark: 0xF2B3C5)
         }
     }
 
@@ -196,8 +236,8 @@ public final class ThemeStore: ObservableObject {
 public enum Palette {
     /// The chosen accent, used for selection, links, and filled controls.
     ///
-    /// System follows the accent the person chose for their Mac; Plum and
-    /// Garnet tint vNotes only.
+    /// System follows the accent the person chose for their Mac; the brand
+    /// accents tint vNotes only.
     public static var accent: Color { Color(nsColor: accentNSColor) }
 
     /// The chosen accent as an AppKit color, for text views that cannot read a

@@ -67,7 +67,9 @@ One navigation level in the sidebar, with two filter levels at most:
 Search is library-wide and replaces the sidebar's filter sections with results.
 The field sits at the top of the sidebar, above Folders, and Command-Option-F
 focuses it. A magnifier in the detail toolbar focuses the same field. Find in
-the open note stays on Command-F and lives in its own bar.
+the open note stays on Command-F and lives in its own bar. It searches the
+source while editing and the rendered text in Markdown preview; replace stays
+editing-only.
 Clearing search restores the previous filter and note selection.
 
 Search results highlight the matched text in the accent and bold. The window
@@ -143,7 +145,7 @@ The `Settings` scene, opened with Command-comma. Five tabs, each one grouped
 | Tab | Holds | Symbol |
 |---|---|---|
 | General | Status bar, library location, saving, restore defaults | `gearshape` |
-| Appearance | System / Light / Dark, Accent (System, Plum, Garnet) | `paintpalette` |
+| Appearance | System / Light / Dark, Accent (System, Plum, Garnet, Ocean, Forest, Amber, Rose) | `paintpalette` |
 | Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
 | Speech | Voice model, voice, speed | `waveform` |
 | Shortcuts | Every key command | `keyboard` |
@@ -192,10 +194,14 @@ stays calm; the content carries the color.
   fixed white.
 - Red is destructive or error, and a status color always comes with a word.
   Tags share the one accent; no per-tag colors.
-- Accent is a Settings > Appearance choice: System, Plum, Garnet. System
-  follows the Mac; Plum and Garnet tint vNotes only. Garnet stays clearly
-  distinct from destructive red and is never a status color. Every accent
-  ships light, dark, and Increase Contrast variants.
+- Accent is a Settings > Appearance choice: System plus six brand accents
+  (Plum, Garnet, Ocean, Forest, Amber, Rose). System follows the Mac; the brand
+  accents tint vNotes only. Garnet and Rose stay clearly distinct from
+  destructive red and are never status colors. Every accent ships light, dark,
+  and Increase Contrast variants.
+- Accent is shown as a four-column preview grid, at most four cards per row.
+  Each card previews the accent in a small window; the selected card gets an
+  accent border and checkmark, never a filled accent card.
 - Brand color belongs in the app icon, the About panel, and the shared
   empty-state badge.
 
@@ -221,8 +227,8 @@ stays calm; the content carries the color.
 - 4 pt grid: 20 pt window margins, 8 pt between related controls, 20 pt between
   groups.
 - Note selection stays native: the `List` owns selection, keyboard navigation,
-  and VoiceOver. System keeps the native selection pill; Plum and Garnet fill
-  the selected note row with the accent.
+  and VoiceOver. System keeps the native selection pill; every brand accent
+  fills the selected note row with the accent.
 - No custom background behind the toolbar, sidebar, or sheets. Let the system
   material show.
 - Sidebar note rows show the title, folder, and one trailing edited date

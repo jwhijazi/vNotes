@@ -108,4 +108,63 @@ final class FindBarToggleTests: XCTestCase {
         controller.dismissFindBar()
         XCTAssertFalse(controller.findVisible)
     }
+
+    func testFindSearchesThePreviewWhenItIsVisible() {
+        let controller = EditorController()
+        let source = NSTextView()
+        source.string = "Visible **Markdown** words"
+        controller.attach(source)
+
+        let preview = NSTextView()
+        preview.string = "Visible Markdown words"
+        controller.attachPreview(preview)
+
+        controller.findQuery = "Markdown"
+        controller.updateQuery()
+
+        XCTAssertTrue(controller.isPreviewActive)
+        XCTAssertEqual(controller.matchCount, 1)
+        XCTAssertEqual(preview.selectedRange(), NSRange(location: 8, length: 8))
+
+        controller.findQuery = "Markdown"
+        controller.findNext()
+        XCTAssertEqual(preview.selectedRange(), NSRange(location: 8, length: 8))
+    }
+
+    func testDetachingThePreviewReturnsFindToTheSource() {
+        let controller = EditorController()
+        let source = NSTextView()
+        source.string = "source match"
+        controller.attach(source)
+
+        let preview = NSTextView()
+        preview.string = "rendered match"
+        controller.attachPreview(preview)
+
+        controller.findQuery = "match"
+        controller.updateQuery()
+        XCTAssertEqual(controller.matchCount, 1)
+
+        controller.detachPreview(preview)
+        XCTAssertFalse(controller.isPreviewActive)
+        XCTAssertEqual(controller.matchCount, 1)
+
+        controller.findNext()
+        XCTAssertEqual(source.selectedRange(), NSRange(location: 7, length: 5))
+    }
+
+    func testReplaceStaysInTheSourceEditor() {
+        let controller = EditorController()
+        let preview = NSTextView()
+        preview.string = "alpha beta alpha"
+        controller.attachPreview(preview)
+
+        controller.findQuery = "alpha"
+        controller.updateQuery()
+        controller.replaceQuery = ""
+        controller.replaceCurrent()
+
+        XCTAssertEqual(preview.string, "alpha beta alpha", "the preview is read-only")
+        XCTAssertEqual(controller.statusMessage, "Switch to editing to replace")
+    }
 }

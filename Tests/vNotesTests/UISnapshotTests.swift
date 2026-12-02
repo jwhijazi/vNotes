@@ -330,6 +330,17 @@ final class UISnapshotTests: XCTestCase {
                          named: "ui-find-bar")
     }
 
+    func testPreviewFindBarLightAndDark() throws {
+        let library = try makeLibrary()
+        library.store.isPreviewEnabled = true
+        library.store.editor.suppressFindFocusOnAppear = true
+        library.store.editor.findVisible = true
+        library.store.editor.findQuery = "release"
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-preview-find-bar")
+    }
+
     func testHistoryLightAndDark() throws {
         let library = try makeLibrary()
         let document = library.primary
@@ -369,7 +380,7 @@ final class UISnapshotTests: XCTestCase {
     }
 
     func testSettingsAppearanceLightAndDark() throws {
-        try captureSettings(tab: "appearance", size: NSSize(width: 520, height: 450))
+        try captureSettings(tab: "appearance", size: NSSize(width: 520, height: 570))
     }
 
     func testSettingsEditorLightAndDark() throws {

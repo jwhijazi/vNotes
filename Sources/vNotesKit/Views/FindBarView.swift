@@ -97,15 +97,18 @@ struct FindBarView: View {
             ))
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel("Replace with")
+            .disabled(editor.isPreviewActive)
             .onSubmit { editor.replaceCurrent() }
             .onExitCommand(perform: close)
 
             Button("Replace") { editor.replaceCurrent() }
                 .fixedSize()
+                .disabled(editor.isPreviewActive)
             Button("Replace All") { editor.replaceAll() }
                 .fixedSize()
                 .keyboardShortcut("r", modifiers: [.command, .option])
                 .help("Replace every match (Option-Command-R)")
+                .disabled(editor.isPreviewActive)
 
             Toggle("Match Case", isOn: Binding(
                 get: { editor.caseSensitive },
@@ -118,14 +121,16 @@ struct FindBarView: View {
 
             Spacer(minLength: 8)
 
-            Text(editor.statusMessage)
+            Text(editor.isPreviewActive ? "Switch to editing to replace" : editor.statusMessage)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: 200, alignment: .trailing)
                 .layoutPriority(-1)
-                .accessibilityLabel(editor.statusMessage)
+                .accessibilityLabel(editor.isPreviewActive
+                                    ? "Switch to editing to replace"
+                                    : editor.statusMessage)
         }
     }
 

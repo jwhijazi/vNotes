@@ -96,7 +96,7 @@ final class AppearanceTests: XCTestCase {
             (.accessibilityHighContrastDarkAqua, true)
         ]
 
-        for accent in [AccentChoice.plum, .garnet] {
+        for accent in AccentChoice.allCases where accent != .system {
             for (name, isDark) in appearances {
                 let base = resolved(accent.baseNSColor, appearance: name)
                 let onAccent = AccentColor.onAccent(for: base)
