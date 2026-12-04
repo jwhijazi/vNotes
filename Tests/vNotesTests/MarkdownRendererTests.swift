@@ -54,6 +54,11 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertTrue(rendered.string.contains("2."))
     }
 
+    func testHorizontalRuleRenders() {
+        let rendered = MarkdownRenderer.render("---", baseFont: .systemFont(ofSize: 13))
+        XCTAssertTrue(rendered.string.contains("───────────"))
+    }
+
     func testLinkShowsTitleOnly() {
         let rendered = MarkdownRenderer.render("see [the docs](https://example.com)", baseFont: .systemFont(ofSize: 13))
         XCTAssertTrue(rendered.string.contains("the docs"))

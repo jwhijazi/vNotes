@@ -216,10 +216,9 @@ public enum MarkdownRenderer {
 
     private static func isHorizontalRule(_ line: String) -> Bool {
         let stripped = line.replacingOccurrences(of: " ", with: "")
-        guard stripped.count >= 3 else { return false }
-        return ["-", "*", "_"].allSatisfy { character in
-            stripped.allSatisfy { $0 == character }
-        }
+        guard stripped.count >= 3, let marker = stripped.first else { return false }
+        guard ["-", "*", "_"].contains(marker) else { return false }
+        return stripped.allSatisfy { $0 == marker }
     }
 
     private static func listItem(in line: String) -> ListItem? {
@@ -409,7 +408,7 @@ public enum MarkdownRenderer {
 /// At the default 13 pt body this gives H1 26, H2 22, H3 17, H4 15, and
 /// H5/H6 13. Other body sizes scale the same ratios, and nothing falls below
 /// 10 pt. [HIG Typography]
-private enum MarkdownTypeScale {
+enum MarkdownTypeScale {
     private static let headingRatios: [CGFloat] = [
         26.0 / 13.0, // Large Title
         22.0 / 13.0, // Title 1

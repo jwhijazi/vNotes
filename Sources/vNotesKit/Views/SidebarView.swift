@@ -203,6 +203,9 @@ struct SidebarView: View {
                                     openWindow(value: url)
                                 }
                             }
+                            NoteExportMenu(noteURL: url, store: store) {
+                                Text("Export As")
+                            }
                         }
                     }
                 }
@@ -530,7 +533,7 @@ struct SidebarView: View {
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
                     .accessibilityLabel("More actions for \(displayTitle)")
-                    .accessibilityHint("Read aloud, open, rename, move, show in Finder, or delete this note")
+                    .accessibilityHint("Read aloud, export, open, rename, move, show in Finder, or delete this note")
             }
             .menuIndicator(.hidden)
             .fixedSize()
@@ -538,7 +541,7 @@ struct SidebarView: View {
             .allowsHitTesting(isHovered)
             .help("More actions for “\(displayTitle)”")
             .accessibilityLabel("More actions for \(displayTitle)")
-            .accessibilityHint("Read aloud, open, rename, move, show in Finder, or delete this note")
+            .accessibilityHint("Read aloud, export, open, rename, move, show in Finder, or delete this note")
         }
         .contentShape(Rectangle())
         // System keeps the native selection pill. A brand accent fills the
@@ -598,6 +601,9 @@ struct SidebarView: View {
             }
             Button("Rename…") {
                 store.namingRequest = .renameNote(at: url, name: title(for: url))
+            }
+            NoteExportMenu(noteURL: url, store: store) {
+                Text("Export As")
             }
         }
 

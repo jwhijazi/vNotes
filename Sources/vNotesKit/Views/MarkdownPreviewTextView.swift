@@ -132,32 +132,13 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
             dismissPreview()
             let origin = scrollView?.contentView.bounds.origin ?? .zero
 
-            let rendered = NSMutableAttributedString(
-                attributedString: MarkdownRenderer.render(source,
-                                                          baseFont: baseFont,
-                                                          linkColor: linkColor)
-            )
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = 3
-            let fullRange = NSRange(location: 0, length: rendered.length)
-            var codeBlocks: [NSRange] = []
-            if fullRange.length > 0 {
-                // Code blocks carry their own paragraph style with the panel's
-                // padding, so the body style must not overwrite it.
-                rendered.enumerateAttribute(.vNotesCodeBlock,
-                                            in: fullRange,
-                                            options: []) { value, range, _ in
-                    if value != nil {
-                        codeBlocks.append(range)
-                    } else {
-                        rendered.addAttribute(.paragraphStyle, value: paragraph, range: range)
-                    }
-                }
-            }
+            let content = MarkdownPreviewContent.make(source: source,
+                                                      baseFont: baseFont,
+                                                      linkColor: linkColor)
 
-            textView.defaultParagraphStyle = paragraph
-            textView.textStorage?.setAttributedString(rendered)
-            textView.codeBlockRanges = codeBlocks
+            textView.defaultParagraphStyle = content.paragraphStyle
+            textView.textStorage?.setAttributedString(content.attributedString)
+            textView.codeBlockRanges = content.codeBlockRanges
             textView.linkTextAttributes = [
                 .foregroundColor: linkColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue,

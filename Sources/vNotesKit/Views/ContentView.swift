@@ -58,7 +58,7 @@ public struct ContentView: View {
             .navigationSubtitle(navigationSubtitle)
             .toolbar {
                 // Search lives in the sidebar field, Edit > Search Notes…, and
-                // Option-Command-F, so the detail toolbar holds only the two
+                // Option-Command-F, so the detail toolbar holds only the three
                 // actions on the open note. One group keeps them together (on
                 // macOS 26 they share a single glass capsule), and the small
                 // control size matches the app's other dense controls instead
@@ -80,6 +80,13 @@ public struct ContentView: View {
                     }
                     .controlSize(.small)
                     .help("Toggle Markdown preview (Shift-Command-R)")
+
+                    NoteExportMenu(document: store.selectedDocument, store: store) {
+                        Label("Export", systemImage: "square.and.arrow.up")
+                    }
+                    .controlSize(.small)
+                    .help("Export this note as PDF, HTML, or plain text")
+                    .accessibilityLabel("Export")
 
                     Button {
                         activateReadAloud()

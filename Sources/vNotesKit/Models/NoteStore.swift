@@ -430,6 +430,39 @@ public final class NoteStore: ObservableObject {
         statusMessage = "Reverted to last saved version"
     }
 
+    // MARK: - Exporting
+
+    /// Exports the current contents of an open note, including unsaved edits.
+    public func export(_ document: NoteDocument, as format: ExportFormat) {
+        export(content: document.content, title: document.displayTitle, as: format)
+    }
+
+    /// Exports a note from disk, or from its open tab when it has unsaved edits.
+    public func exportNote(at url: URL, as format: ExportFormat) {
+        let openDocument = document(for: url)
+        let content = openDocument?.content ?? library.readText(at: url)
+        let title = openDocument?.displayTitle
+            ?? NoteTitle.title(in: content,
+                               fallback: url.deletingPathExtension().lastPathComponent)
+        export(content: content, title: title, as: format)
+    }
+
+    private func export(content: String, title: String, as format: ExportFormat) {
+        guard let url = NoteExporter.chooseDestination(title: title, format: format) else {
+            return
+        }
+        do {
+            try NoteExporter.write(content: content,
+                                   title: title,
+                                   format: format,
+                                   to: url,
+                                   style: .current)
+            statusMessage = "Exported \(format.displayName) to \(url.lastPathComponent)"
+        } catch {
+            errorMessage = "Could not export: \(error.localizedDescription)"
+        }
+    }
+
     @discardableResult
     public func deleteNote(_ document: NoteDocument) -> Bool {
         guard let url = document.fileURL else {

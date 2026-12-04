@@ -103,6 +103,19 @@ public struct AppCommands: Commands {
         }
 
         CommandGroup(after: .saveItem) {
+            Menu("Export As") {
+                Button("PDF…") {
+                    if let document { store?.export(document, as: .pdf) }
+                }
+                Button("HTML…") {
+                    if let document { store?.export(document, as: .html) }
+                }
+                Button("Plain Text…") {
+                    if let document { store?.export(document, as: .plainText) }
+                }
+            }
+            .disabled(document == nil)
+
             Divider()
 
             Button("Rename Note…") {

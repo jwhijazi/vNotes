@@ -31,7 +31,7 @@ Two-column sidebar window:
 
 ```
 ┌──────────────────────────────┬──────────────────────────────────┐
-│ toolbar: New Note            │ toolbar: preview, inspector      │
+│ toolbar: New Note            │ toolbar: preview, export, read aloud │
 ├──────────────────────────────┼──────────────────────────────────┤
 │ Folders                      │                                  │
 │   All Notes                  │  editor or Markdown preview      │
@@ -117,6 +117,7 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Previous Tab | View | ⌃⇧⇥ | Cycles through open tabs |
 | Save | File | ⌘S | Saves the current note now |
 | Save As… | File | ⇧⌘S | Writes to a chosen file |
+| Export As | File, note menus, toolbar | — | PDF (preview styling), HTML (semantic), or Plain Text; PDF and HTML are light |
 | Rename… | File, context | — | Names the note and its title line |
 | Move To | File, context | — | Folder submenu, including No Folder |
 | Move to Trash | File, context | Delete in list | Confirmation first |

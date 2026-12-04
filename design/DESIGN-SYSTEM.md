@@ -164,8 +164,8 @@ type size.
 
 Search is reached from the sidebar field, Edit > Search Notes…, or
 Option-Command-F. There is no magnifier in the detail toolbar: the detail
-toolbar holds only the two actions on the open note (Preview and Read Aloud),
-as one group with `.controlSize(.small)`.
+toolbar holds only the three actions on the open note (Preview, Export, and
+Read Aloud), as one group with `.controlSize(.small)`.
 
 The toolbar subtitle is always present: the current folder, `#tag`, All Notes, or
 the search result count.
