@@ -41,6 +41,15 @@ public enum MarkdownRenderer {
                 continue
             }
 
+            if let parsed = MarkdownTable.table(in: lines, startingAt: index) {
+                output.append(renderTable(parsed.table,
+                                          baseFont: baseFont,
+                                          linkColor: linkColor))
+                output.append(NSAttributedString(string: "\n"))
+                index += parsed.lineCount
+                continue
+            }
+
             if trimmed.hasPrefix("#") {
                 let hashes = trimmed.prefix(while: { $0 == "#" }).count
                 let text = String(trimmed.dropFirst(hashes)).trimmingCharacters(in: .whitespaces)
@@ -91,7 +100,8 @@ public enum MarkdownRenderer {
                 let candidate = lines[index].trimmingCharacters(in: .whitespaces)
                 if candidate.isEmpty || candidate.hasPrefix("#") || candidate.hasPrefix(">")
                     || candidate.hasPrefix("```") || candidate.hasPrefix("~~~")
-                    || isHorizontalRule(candidate) || listItem(in: candidate) != nil {
+                    || isHorizontalRule(candidate) || listItem(in: candidate) != nil
+                    || MarkdownTable.table(in: lines, startingAt: index) != nil {
                     break
                 }
                 paragraph.append(lines[index])
@@ -161,6 +171,75 @@ public enum MarkdownRenderer {
             }
         }
         return result
+    }
+
+    private static func renderTable(_ table: MarkdownTable,
+                                    baseFont: NSFont,
+                                    linkColor: NSColor) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        let textTable = NSTextTable()
+        textTable.numberOfColumns = table.columnCount
+        textTable.layoutAlgorithm = .automatic
+        textTable.collapsesBorders = true
+        textTable.hidesEmptyCells = false
+
+        let headerFill = NSColor.labelColor.withAlphaComponent(0.07)
+        let headerFont = NSFont.boldSystemFont(ofSize: baseFont.pointSize)
+        let borderColor = NSColor.labelColor.withAlphaComponent(0.18)
+
+        for row in 0..<table.rowCount {
+            for column in 0..<table.columnCount {
+                let block = NSTextTableBlock(table: textTable,
+                                             startingRow: row,
+                                             rowSpan: 1,
+                                             startingColumn: column,
+                                             columnSpan: 1)
+                block.backgroundColor = row == 0 ? headerFill : nil
+                block.setBorderColor(borderColor)
+                for edge in [NSRectEdge.minX, .maxX, .minY, .maxY] {
+                    block.setWidth(1,
+                                   type: .absoluteValueType,
+                                   for: .border,
+                                   edge: edge)
+                    block.setWidth(6,
+                                   type: .absoluteValueType,
+                                   for: .padding,
+                                   edge: edge)
+                }
+
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.textBlocks = [block]
+                paragraph.alignment = textAlignment(for: table.alignments[column])
+                paragraph.lineSpacing = 2
+
+                let text = table.cell(row: row, column: column)
+                let cell = NSMutableAttributedString(
+                    attributedString: renderInline(text.isEmpty ? " " : text,
+                                                   baseFont: baseFont,
+                                                   linkColor: linkColor)
+                )
+                let fullRange = NSRange(location: 0, length: cell.length)
+                if row == 0, fullRange.length > 0 {
+                    cell.addAttribute(.font, value: headerFont, range: fullRange)
+                }
+                cell.addAttributes([.paragraphStyle: paragraph,
+                                    .vNotesTableBlock: true],
+                                   range: fullRange)
+                result.append(cell)
+                result.append(NSAttributedString(string: "\n",
+                                                 attributes: [.paragraphStyle: paragraph,
+                                                              .vNotesTableBlock: true]))
+            }
+        }
+        return result
+    }
+
+    private static func textAlignment(for alignment: MarkdownTable.Alignment) -> NSTextAlignment {
+        switch alignment {
+        case .none, .left: return .left
+        case .center: return .center
+        case .right: return .right
+        }
     }
 
     private static func renderCodeBlock(_ lines: [String], language: String, baseFont: NSFont) -> NSAttributedString {

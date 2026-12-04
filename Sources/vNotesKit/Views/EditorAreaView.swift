@@ -50,6 +50,17 @@ struct EditorAreaView: View {
                 emptyState
             }
         }
+        .sheet(item: Binding(
+            get: { store.editor.tableEditorRequest },
+            set: { store.editor.tableEditorRequest = $0 }
+        )) { request in
+            TableEditorSheet(request: request) {
+                store.editor.tableEditorRequest = nil
+            } onSave: { table in
+                store.editor.commitTable(table, for: request)
+                store.editor.tableEditorRequest = nil
+            }
+        }
     }
 
     private var editorFont: NSFont {

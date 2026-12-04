@@ -73,6 +73,17 @@ final class MarkdownSpeechTests: XCTestCase {
         XCTAssertFalse(prose.contains("1."))
     }
 
+    func testTableReadsCellsWithoutPipes() {
+        let prose = MarkdownSpeech.prose(from: """
+        | Name | Qty |
+        | --- | ---: |
+        | Apple | 2 |
+        """)
+        XCTAssertTrue(prose.contains("Name, Qty"))
+        XCTAssertTrue(prose.contains("Apple, 2"))
+        XCTAssertFalse(prose.contains("|"))
+    }
+
     func testBlockquoteMarkerIsRemoved() {
         let prose = MarkdownSpeech.prose(from: "> Remember to tag the release.")
         XCTAssertEqual(prose, "Remember to tag the release.")

@@ -95,7 +95,14 @@ final class NoteExporterTests: XCTestCase {
     }
 
     func testPDFWritesAPDFFile() throws {
-        let source = (1...80).map { "Line \($0) with **bold** text." }.joined(separator: "\n")
+        let table = """
+        | Name | Qty |
+        | --- | ---: |
+        | Apple | 2 |
+        | Pear | 1 |
+
+        """
+        let source = table + (1...80).map { "Line \($0) with **bold** text." }.joined(separator: "\n")
         let url = root.appendingPathComponent("note.pdf")
 
         try NoteExporter.write(content: source,

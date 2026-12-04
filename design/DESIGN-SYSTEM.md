@@ -195,6 +195,18 @@ The fetch is HTTPS only, ephemeral, cookie-free, 8 s, 1 MB, and caches 40
 previews. It starts after 0.35 s over the link and never executes HTML. HTTP
 links get an insecure-link message instead.
 
+## Tables
+
+| Element | Use |
+|---|---|
+| Preview table | `NSTextTable`, 6 pt cell padding, 1 pt border at 18% label color, header fill at 7% label color. |
+| Table sheet | Editable grid with a bold header row, a 1.5 pt accent focus ring, and borderless row/column menus. |
+| Markdown | Pipe table with padded columns and a left, center, or right alignment row. |
+
+Tables are neutral content, never accent-filled. The sheet and preview use system
+fields, borders, and text colors so light, dark, and Increase Contrast follow
+the window.
+
 ## Settings
 
 Five tabs, each one grouped `Form`, 520 pt wide:

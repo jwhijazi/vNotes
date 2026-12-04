@@ -296,6 +296,44 @@ final class UISnapshotTests: XCTestCase {
                          named: "ui-wide-preview")
     }
 
+    func testPreviewTableLightAndDark() throws {
+        // NSTextTable borders and header fills draw through the text system.
+        // The window-server capture keeps them; the offscreen cache fallback
+        // can flatten them, so the PDF export test is the print-path check.
+        let library = try makeLibrary()
+        library.primary.content = """
+        # Table
+
+        | Name | Qty | Price |
+        | :--- | :---: | ---: |
+        | Apple | 2 | 1.50 |
+        | Pear | 1 | 2.00 |
+        """
+        library.store.save(library.primary)
+        library.store.isPreviewEnabled = true
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-preview-table")
+    }
+
+    func testTableEditorSheetLightAndDark() throws {
+        let table = MarkdownTable(headers: ["Name", "Qty", "Price"],
+                                  rows: [["Apple", "2", "1.50"], ["Pear", "1", "2.00"]],
+                                  alignments: [.left, .center, .right])
+        let request = TableEditorRequest(mode: .edit,
+                                         table: table,
+                                         range: NSRange(location: 0, length: 0))
+        let view = TableEditorSheet(request: request,
+                                    onCancel: {},
+                                    onSave: { _ in })
+            .themed()
+        try captureBoth(view,
+                         size: NSSize(width: 800, height: 540),
+                         named: "ui-table-editor",
+                         title: "Edit Table",
+                         styleMask: [.titled, .closable])
+    }
+
     func testLinkPreviewCardLightAndDark() throws {
         let url = URL(string: "https://example.com")!
         let preview = LinkPreview(

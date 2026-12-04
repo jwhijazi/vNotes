@@ -378,6 +378,7 @@ public struct PreferencesView: View {
 
             Section("View") {
                 shortcutRow("Markdown Preview", "⇧⌘R")
+                shortcutRow("Insert Table…", "⌃⌘T")
                 shortcutRow("Show/Hide Sidebar", "⌃⌘S")
                 shortcutRow("Show/Hide Inspector", "⌃⌘I")
                 shortcutRow("Show/Hide Toolbar", "⌥⌘T")

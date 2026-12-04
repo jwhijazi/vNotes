@@ -283,6 +283,12 @@ public struct AppCommands: Commands {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(store == nil)
 
+            Button("Insert Table…") {
+                store?.editor.beginTableInsertionAtCaret()
+            }
+            .keyboardShortcut("t", modifiers: [.control, .command])
+            .disabled(document == nil || store?.isPreviewEnabled == true)
+
             Toggle("Monospaced Font", isOn: Binding(
                 get: { Preferences.shared.useMonospacedFont },
                 set: { Preferences.shared.useMonospacedFont = $0 }

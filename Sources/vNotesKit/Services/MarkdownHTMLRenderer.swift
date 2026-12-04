@@ -75,6 +75,12 @@ public enum MarkdownHTMLRenderer {
                 continue
             }
 
+            if let parsed = MarkdownTable.table(in: lines, startingAt: index) {
+                blocks.append(tableHTML(parsed.table))
+                index += parsed.lineCount
+                continue
+            }
+
             if trimmed.hasPrefix("#") {
                 let hashes = trimmed.prefix(while: { $0 == "#" }).count
                 let text = String(trimmed.dropFirst(hashes))
@@ -131,7 +137,8 @@ public enum MarkdownHTMLRenderer {
                 let candidate = lines[index].trimmingCharacters(in: .whitespaces)
                 if candidate.isEmpty || candidate.hasPrefix("#") || candidate.hasPrefix(">")
                     || candidate.hasPrefix("```") || candidate.hasPrefix("~~~")
-                    || isHorizontalRule(candidate) || listItem(in: candidate) != nil {
+                    || isHorizontalRule(candidate) || listItem(in: candidate) != nil
+                    || MarkdownTable.table(in: lines, startingAt: index) != nil {
                     break
                 }
                 paragraph.append(lines[index])
@@ -160,6 +167,41 @@ public enum MarkdownHTMLRenderer {
         \(label)<pre><code\(languageAttribute)>\(code)</code></pre>
         </div>
         """
+    }
+
+    private static func tableHTML(_ table: MarkdownTable) -> String {
+        func cell(_ text: String, tag: String, alignment: MarkdownTable.Alignment) -> String {
+            "<\(tag) class=\"align-\(alignmentClass(alignment))\">\(inlineHTML(text))</\(tag)>"
+        }
+
+        let header = (0..<table.columnCount).map {
+            cell(table.headers[$0], tag: "th", alignment: table.alignments[$0])
+        }.joined()
+        let body = table.rows.map { row in
+            let cells = (0..<table.columnCount).map {
+                cell(row[$0], tag: "td", alignment: table.alignments[$0])
+            }.joined()
+            return "<tr>\(cells)</tr>"
+        }.joined(separator: "\n")
+
+        return """
+        <table>
+        <thead>
+        <tr>\(header)</tr>
+        </thead>
+        <tbody>
+        \(body)
+        </tbody>
+        </table>
+        """
+    }
+
+    private static func alignmentClass(_ alignment: MarkdownTable.Alignment) -> String {
+        switch alignment {
+        case .none, .left: return "left"
+        case .center: return "center"
+        case .right: return "right"
+        }
     }
 
     private static func listItem(in line: String) -> ListItem? {
@@ -404,6 +446,24 @@ public enum MarkdownHTMLRenderer {
           border: 0;
           border-top: 1px solid rgba(0, 0, 0, 0.16);
         }
+        table {
+          width: 100%;
+          margin: 1.25em 0;
+          border-collapse: collapse;
+          font-size: 0.95em;
+        }
+        th, td {
+          padding: 6px 10px;
+          border: 1px solid rgba(0, 0, 0, 0.16);
+          vertical-align: top;
+        }
+        th {
+          background: rgba(0, 0, 0, 0.04);
+          font-weight: 600;
+        }
+        .align-left { text-align: left; }
+        .align-center { text-align: center; }
+        .align-right { text-align: right; }
         code {
           font-family: \(monospaceFamily);
           font-size: 0.92em;

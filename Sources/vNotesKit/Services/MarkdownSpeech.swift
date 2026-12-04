@@ -62,6 +62,21 @@ public enum MarkdownSpeech {
                 continue
             }
 
+            // Table: read rows as short phrases, not pipe syntax.
+            if let parsed = MarkdownTable.table(in: lines, startingAt: index) {
+                flushParagraph()
+                for row in 0..<parsed.table.rowCount {
+                    let cells = (0..<parsed.table.columnCount)
+                        .map { inline(parsed.table.cell(row: row, column: $0)) }
+                        .filter { !$0.isEmpty }
+                    if !cells.isEmpty {
+                        blocks.append(cells.joined(separator: ", "))
+                    }
+                }
+                index += parsed.lineCount
+                continue
+            }
+
             // Horizontal rule: nothing to say.
             if isHorizontalRule(trimmed) {
                 flushParagraph()

@@ -60,6 +60,9 @@ public struct TextViewRepresentable: NSViewRepresentable {
         scrollView.documentView = textView
 
         textView.delegate = context.coordinator
+        textView.onTableAction = { [weak coordinator = context.coordinator] action, index in
+            coordinator?.handleTableAction(action, at: index)
+        }
         textView.identifier = NSUserInterfaceItemIdentifier(documentID.uuidString)
         textView.isRichText = false
         textView.importsGraphics = false
@@ -219,6 +222,15 @@ public struct TextViewRepresentable: NSViewRepresentable {
 
         init(_ parent: TextViewRepresentable) {
             self.parent = parent
+        }
+
+        func handleTableAction(_ action: NoteTableAction, at index: Int) {
+            switch action {
+            case .insert:
+                parent.controller.beginTableInsertion(at: index)
+            case .edit:
+                parent.controller.beginTableEditing(at: index)
+            }
         }
 
         func styleMarkdown(in textView: NSTextView, force: Bool = false) {

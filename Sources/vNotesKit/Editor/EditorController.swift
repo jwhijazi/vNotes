@@ -19,6 +19,8 @@ public final class EditorController: ObservableObject {
     public var suppressFindFocusOnAppear = false
     /// True while the rendered Markdown preview is the find target.
     @Published public private(set) var isPreviewActive = false
+    /// The table sheet to show, if any. The editor view owns the presentation.
+    @Published public var tableEditorRequest: TableEditorRequest?
 
     private weak var textView: NSTextView?
     private weak var previewTextView: NSTextView?
@@ -121,6 +123,104 @@ public final class EditorController: ObservableObject {
             return ns.substring(from: 0)
         }
         return ns.substring(from: start)
+    }
+
+    // MARK: - Tables
+
+    /// Opens the table sheet at the caret for a new table, or for the existing
+    /// table when the caret is already inside one.
+    public func beginTableInsertionAtCaret() {
+        let index = caretOffset
+        if let textView,
+           MarkdownTable.table(in: textView.string, containing: index) != nil {
+            beginTableEditing(at: index)
+        } else {
+            beginTableInsertion(at: index)
+        }
+    }
+
+    /// Opens the table sheet at a right-click point or other text offset.
+    public func beginTableInsertion(at index: Int) {
+        guard let textView, textView.window != nil else { return }
+        let length = (textView.string as NSString).length
+        let location = min(max(0, index), length)
+        tableEditorRequest = TableEditorRequest(
+            mode: .insert,
+            table: .new,
+            range: NSRange(location: location, length: 0)
+        )
+    }
+
+    /// Opens the table sheet for the existing table under the caret.
+    public func beginTableEditing(at index: Int) {
+        guard let textView,
+              textView.window != nil,
+              let located = MarkdownTable.table(in: textView.string, containing: index) else {
+            return
+        }
+        tableEditorRequest = TableEditorRequest(
+            mode: .edit,
+            table: located.table,
+            range: located.range
+        )
+    }
+
+    /// Replaces the request range with the edited table, as one undoable edit.
+    public func commitTable(_ table: MarkdownTable, for request: TableEditorRequest) {
+        guard let textView else { return }
+
+        let ns = textView.string as NSString
+        let location = min(max(0, request.range.location), ns.length)
+        let length = min(request.range.length, ns.length - location)
+        let range = NSRange(location: location, length: length)
+        let replacement: String
+        switch request.mode {
+        case .insert:
+            replacement = insertionText(for: table, at: range, in: ns)
+        case .edit:
+            replacement = table.markdown
+        }
+
+        textView.breakUndoCoalescing()
+        guard textView.shouldChangeText(in: range, replacementString: replacement) else {
+            return
+        }
+        textView.textStorage?.replaceCharacters(in: range, with: replacement)
+        textView.didChangeText()
+
+        let end = location + (replacement as NSString).length
+        textView.setSelectedRange(NSRange(location: end, length: 0))
+        textView.scrollRangeToVisible(NSRange(location: location,
+                                              length: max(1, (replacement as NSString).length)))
+        textView.window?.makeFirstResponder(textView)
+    }
+
+    private func insertionText(for table: MarkdownTable,
+                               at range: NSRange,
+                               in source: NSString) -> String {
+        var text = table.markdown
+        let before = source.substring(to: range.location)
+        if !before.isEmpty {
+            if before.hasSuffix("\n\n") {
+                // Already separated from the previous block.
+            } else if before.hasSuffix("\n") {
+                text = "\n" + text
+            } else {
+                text = "\n\n" + text
+            }
+        }
+
+        let after = source.substring(from: NSMaxRange(range))
+        if !after.isEmpty {
+            if after.hasPrefix("\n\n") {
+                // Already separated from the next block.
+            } else if after.hasPrefix("\n") {
+                text += "\n"
+            } else {
+                text += "\n\n"
+            }
+        }
+        return text
     }
 
     // MARK: - Find
