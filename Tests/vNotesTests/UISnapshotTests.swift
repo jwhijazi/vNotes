@@ -429,6 +429,133 @@ final class UISnapshotTests: XCTestCase {
         try captureSettings(tab: "shortcuts", size: NSSize(width: 520, height: 700))
     }
 
+    func testSettingsAssistantLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistant-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AssistantProviderStore(defaults: defaults,
+                                           secrets: SnapshotSecretStore())
+        var openAI = AssistantProviderPreset.openAI.makeProvider()
+        openAI.model = "gpt-4o-mini"
+        try store.save(openAI, apiKey: "sk-snapshot")
+        var ollama = AssistantProviderPreset.ollama.makeProvider()
+        ollama.model = "llama3.2"
+        try store.save(ollama, apiKey: "")
+
+        try captureSettings(tab: "assistant",
+                            size: NSSize(width: 520, height: 480),
+                            assistantStore: store)
+    }
+
+    func testProviderEditorLightAndDark() throws {
+        let suite = "vNotesSnapshotsProviderEditor-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AssistantProviderStore(defaults: defaults,
+                                           secrets: SnapshotSecretStore())
+        let view = AssistantProviderEditor(store: store, provider: nil)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 520, height: 540),
+                        named: "ui-provider-editor",
+                        title: "Add Provider",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testProviderEditorWithSavedKeyLightAndDark() throws {
+        let suite = "vNotesSnapshotsProviderKey-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AssistantProviderStore(defaults: defaults,
+                                           secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.openAI.makeProvider()
+        provider.model = "gpt-4o-mini"
+        try store.save(provider, apiKey: "sk-snapshot")
+
+        let view = AssistantProviderEditor(store: store, provider: provider)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 520, height: 480),
+                        named: "ui-provider-editor-saved-key",
+                        title: "Edit Provider",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testProviderEditorConnectionSuccessLightAndDark() throws {
+        let suite = "vNotesSnapshotsProviderSuccess-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AssistantProviderStore(defaults: defaults,
+                                           secrets: SnapshotSecretStore())
+        let view = AssistantProviderEditor(
+            store: store,
+            provider: nil,
+            initialStatus: .success("Connected · 11 models")
+        )
+        .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 520, height: 560),
+                        named: "ui-provider-editor-success",
+                        title: "Add Provider",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testProviderEditorConnectionFailureLightAndDark() throws {
+        let suite = "vNotesSnapshotsProviderFailure-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AssistantProviderStore(defaults: defaults,
+                                           secrets: SnapshotSecretStore())
+        let view = AssistantProviderEditor(
+            store: store,
+            provider: nil,
+            initialStatus: .failure("Can't reach localhost:11434. Is it running?")
+        )
+        .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 520, height: 580),
+                        named: "ui-provider-editor-failure",
+                        title: "Add Provider",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testProviderMarksLightAndDark() throws {
+        let providers = AssistantProviderPreset.all.map { $0.makeProvider() }
+
+        let view = VStack(alignment: .leading, spacing: 10) {
+            ForEach(providers) { provider in
+                HStack(spacing: 12) {
+                    ProviderMark(provider: provider)
+
+                    Text(provider.name)
+
+                    Spacer(minLength: 16)
+
+                    Text(provider.logoName ?? "monogram")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 360, alignment: .leading)
+        .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 360, height: 420),
+                        named: "ui-provider-marks",
+                        styleMask: [.titled, .closable])
+    }
+
     func testMinimumWidthLightAndDark() throws {
         let library = try makeLibrary()
         try captureBoth(contentView(library.store, inspector: false),
@@ -542,7 +669,9 @@ final class UISnapshotTests: XCTestCase {
     /// application, so AppKit can flatten the selected tab's glass pill in the
     /// captured image; the form content and tab heights are still reviewed, and
     /// the real Settings window is checked in the running app.
-    private func captureSettings(tab: String, size: NSSize) throws {
+    private func captureSettings(tab: String,
+                                 size: NSSize,
+                                 assistantStore: AssistantProviderStore? = nil) throws {
         let previous = UserDefaults.standard.string(forKey: settingsTabKey)
         UserDefaults.standard.set(tab, forKey: settingsTabKey)
         defer {
@@ -554,11 +683,12 @@ final class UISnapshotTests: XCTestCase {
         }
 
         let store = makeStore()
-        try captureBoth(PreferencesView().environmentObject(store).themed(),
-                         size: size,
-                         named: "ui-settings-\(tab)",
-                         title: "Settings",
-                         styleMask: [.titled, .closable])
+        let settings = assistantStore.map { PreferencesView(assistantStore: $0) } ?? PreferencesView()
+        try captureBoth(settings.environmentObject(store).themed(),
+                        size: size,
+                        named: "ui-settings-\(tab)",
+                        title: "Settings",
+                        styleMask: [.titled, .closable])
     }
 
     // MARK: - Capture helpers
@@ -716,5 +846,18 @@ final class UISnapshotTests: XCTestCase {
         let url = directory.appendingPathComponent("\(name).png")
         try png.write(to: url)
         return url
+    }
+}
+
+/// Snapshot-only key storage. No test ever touches the real Keychain.
+private final class SnapshotSecretStore: SecretStore, @unchecked Sendable {
+    private var values: [String: String] = [:]
+
+    func secret(for id: String) throws -> String? {
+        values[id]
+    }
+
+    func setSecret(_ secret: String?, for id: String) throws {
+        values[id] = secret
     }
 }

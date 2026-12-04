@@ -1,0 +1,197 @@
+import SwiftUI
+
+/// Settings > Assistant. Providers are added, edited, and removed here; the
+/// assistant panel itself is a later step.
+struct AssistantSettingsView: View {
+    @ObservedObject private var store: AssistantProviderStore
+    @State private var editorRequest: EditorRequest?
+    @State private var providerToRemove: AssistantProvider?
+
+    init(store: AssistantProviderStore = .shared) {
+        _store = ObservedObject(wrappedValue: store)
+    }
+
+    var body: some View {
+        Form {
+            providersSection
+
+            if !store.providers.isEmpty {
+                defaultSection
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 420, alignment: .top)
+        .sheet(item: $editorRequest) { request in
+            AssistantProviderEditor(store: store, provider: request.provider)
+        }
+        .confirmationDialog(
+            "Remove \(providerToRemove?.name ?? "Provider")?",
+            isPresented: removalBinding
+        ) {
+            Button("Remove Provider", role: .destructive) {
+                if let providerToRemove {
+                    store.remove(providerToRemove)
+                }
+                providerToRemove = nil
+            }
+            Button("Cancel", role: .cancel) {
+                providerToRemove = nil
+            }
+        } message: {
+            Text("The Assistant will stop using this provider. Any saved API key is deleted from the Keychain.")
+        }
+    }
+
+    private var providersSection: some View {
+        Section {
+            if store.providers.isEmpty {
+                emptyState
+            } else {
+                ForEach(store.providers) { provider in
+                    providerRow(provider)
+                }
+
+                Button("Add Provider…") {
+                    editorRequest = .add
+                }
+            }
+        } header: {
+            Text("Providers")
+        } footer: {
+            footerText("API keys are stored in the macOS Keychain. Local providers keep note text on this Mac; cloud providers receive only what you ask about.")
+        }
+    }
+
+    private var defaultSection: some View {
+        Section {
+            Picker("Default provider", selection: defaultProviderBinding) {
+                ForEach(store.providers) { provider in
+                    Text("\(provider.name) · \(provider.kind.displayName)")
+                        .tag(provider.id as UUID?)
+                }
+            }
+        } header: {
+            Text("Default")
+        } footer: {
+            footerText("The Assistant uses this provider for new requests. Each provider keeps its own model.")
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            EmptyStateBadge(systemImage: "sparkles")
+
+            Text("Add a provider to use the Assistant")
+                .font(.headline)
+
+            Text("Use a model on this Mac, or connect a cloud account with your own key.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Button("Add Provider…") {
+                editorRequest = .add
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+    }
+
+    private func providerRow(_ provider: AssistantProvider) -> some View {
+        HStack(spacing: 10) {
+            ProviderMark(provider: provider)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(provider.name)
+                    .lineLimit(1)
+
+                Text(provider.model.isEmpty ? provider.host : provider.model)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 8)
+
+            Text(provider.kind.displayName)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Menu {
+                Button("Edit…") {
+                    editorRequest = .edit(provider)
+                }
+
+                Divider()
+
+                Button("Remove…", role: .destructive) {
+                    providerToRemove = provider
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Edit or remove \(provider.name)")
+            .accessibilityLabel("Actions for \(provider.name)")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var defaultProviderBinding: Binding<UUID?> {
+        Binding(
+            get: { store.defaultProviderID },
+            set: { store.setDefaultProvider($0) }
+        )
+    }
+
+    private var removalBinding: Binding<Bool> {
+        Binding(
+            get: { providerToRemove != nil },
+            set: { isPresented in
+                if !isPresented {
+                    providerToRemove = nil
+                }
+            }
+        )
+    }
+
+    private func footerText(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(text)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private enum EditorRequest: Identifiable {
+    case add
+    case edit(AssistantProvider)
+
+    var id: String {
+        switch self {
+        case .add:
+            return "add"
+        case .edit(let provider):
+            return provider.id.uuidString
+        }
+    }
+
+    var provider: AssistantProvider? {
+        switch self {
+        case .add:
+            return nil
+        case .edit(let provider):
+            return provider
+        }
+    }
+}

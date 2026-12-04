@@ -17,6 +17,8 @@ let package = Package(
         // Models, services and AppKit editor plumbing that are unit-testable.
         .target(name: "vNotesKit", dependencies: [
             .product(name: "KokoroCoreML", package: "kokoro-coreml")
+        ], resources: [
+            .copy("Assistant/Logos")
         ]),
         // The shipping app: SwiftUI shell + views.
         .executableTarget(name: "vNotes", dependencies: ["vNotesKit"]),

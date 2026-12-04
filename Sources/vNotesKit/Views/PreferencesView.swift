@@ -2,16 +2,25 @@ import AppKit
 import SwiftUI
 
 public struct PreferencesView: View {
-    public init() {}
-
     @EnvironmentObject private var store: NoteStore
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var themeStore = ThemeStore.shared
     @ObservedObject private var speech = SpeechService.shared
+    @ObservedObject private var assistantStore: AssistantProviderStore
     @AppStorage(SettingsTab.storageKey) private var selectedTabRaw = SettingsTab.general.rawValue
     @State private var showResetConfirmation = false
     @State private var showRemoveModelConfirmation = false
     @State private var initialFocusCleared = false
+
+    public init() {
+        _assistantStore = ObservedObject(wrappedValue: AssistantProviderStore.shared)
+    }
+
+    /// Lets snapshot tests use a temporary provider store instead of the
+    /// person's real settings.
+    init(assistantStore: AssistantProviderStore) {
+        _assistantStore = ObservedObject(wrappedValue: assistantStore)
+    }
 
     public var body: some View {
         TabView(selection: tabSelection) {
@@ -30,6 +39,10 @@ public struct PreferencesView: View {
             speechTab
                 .tabItem { Label("Speech", systemImage: "waveform") }
                 .tag(SettingsTab.speech)
+
+            assistantTab
+                .tabItem { Label("Assistant", systemImage: "sparkles") }
+                .tag(SettingsTab.assistant)
 
             shortcutsTab
                 .tabItem { Label("Shortcuts", systemImage: "keyboard") }
@@ -354,6 +367,12 @@ public struct PreferencesView: View {
         return String(format: "%.2f×", speed)
     }
 
+    // MARK: - Assistant
+
+    private var assistantTab: some View {
+        AssistantSettingsView(store: assistantStore)
+    }
+
     // MARK: - Shortcuts
 
     private var shortcutsTab: some View {
@@ -566,7 +585,7 @@ private struct AccentCard: View {
 }
 
 enum SettingsTab: String {
-    case general, appearance, editor, speech, shortcuts
+    case general, appearance, editor, speech, assistant, shortcuts
 
     /// Where the selected tab is remembered, so the window reopens on it.
     static let storageKey = "vNotes.settingsTab"
