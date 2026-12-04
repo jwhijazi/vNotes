@@ -160,7 +160,12 @@ type size.
 | `.primary` | Result title. |
 | `.secondary` | Snippet base and line number. |
 | `Palette.accentText` + bold | Matched term in a snippet. |
-| `magnifyingglass` | Toolbar action that focuses the sidebar search field. |
+| `SidebarSearchField` | The one search control, pinned at the top of the sidebar. |
+
+Search is reached from the sidebar field, Edit > Search Notes…, or
+Option-Command-F. There is no magnifier in the detail toolbar: the detail
+toolbar holds only the two actions on the open note (Preview and Read Aloud),
+as one group with `.controlSize(.small)`.
 
 The toolbar subtitle is always present: the current folder, `#tag`, All Notes, or
 the search result count.
@@ -248,6 +253,12 @@ Tags, Notes. One navigation level, at most two filter levels.
 
 Rules:
 
+- The sidebar toolbar holds the two creation actions, New Note
+  (`square.and.pencil`) and New Folder… (`folder.badge.plus`), in one
+  `ToolbarItemGroup(placement: .primaryAction)`. Both mirror the File menu
+  (⌘N and ⇧⌘N) and the sidebar context menu; the folder button opens the
+  shared `NamingSheet`. Keep them one group so the toolbar stays at three
+  groups in total.
 - The Settings row sits in `.safeAreaInset(edge: .bottom)` so it stays put
   while the list scrolls, below a `Divider`.
 - A borderless button inherits the scene tint, which colors it with the

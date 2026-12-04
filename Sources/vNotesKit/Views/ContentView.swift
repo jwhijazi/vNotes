@@ -57,41 +57,63 @@ public struct ContentView: View {
             .navigationTitle(store.selectedDocument?.displayTitle ?? "Notes")
             .navigationSubtitle(navigationSubtitle)
             .toolbar {
-                ToolbarItem(placement: .automatic) {
+                // Search lives in the sidebar field, Edit > Search Notes…, and
+                // Option-Command-F, so the detail toolbar holds only the two
+                // actions on the open note. One group keeps them together (on
+                // macOS 26 they share a single glass capsule), and the small
+                // control size matches the app's other dense controls instead
+                // of the default, larger toolbar symbol scale.
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button {
-                        focusSearchField()
+                        store.isPreviewEnabled.toggle()
                     } label: {
-                        Label("Search Notes", systemImage: "magnifyingglass")
+                        Label {
+                            Text("Preview")
+                        } icon: {
+                            if store.isPreviewEnabled {
+                                Image(systemName: "eye.fill")
+                                    .foregroundStyle(Palette.accent)
+                            } else {
+                                Image(systemName: "eye")
+                            }
+                        }
                     }
-                    .help("Search Notes (Option-Command-F)")
-                }
-                ToolbarItem(placement: .primaryAction) {
+                    .controlSize(.small)
+                    .help("Toggle Markdown preview (Shift-Command-R)")
+
                     Button {
                         activateReadAloud()
                     } label: {
-                        Image(systemName: readAloudSymbol)
+                        Label {
+                            Text("Read Aloud")
+                        } icon: {
+                            Group {
+                                if speech.isSpeaking {
+                                    Image(systemName: readAloudSymbol)
+                                        .foregroundStyle(Palette.accent)
+                                } else {
+                                    Image(systemName: readAloudSymbol)
+                                }
+                            }
                             .overlay(alignment: .topTrailing) {
+                                // The download badge stays on the icon: a
+                                // missing voice model still shows it and
+                                // still opens Settings > Speech when tapped.
                                 if isVoiceModelMissing {
                                     Image(systemName: "arrow.down.circle.fill")
                                         .resizable()
                                         .symbolRenderingMode(.palette)
                                         .foregroundStyle(Palette.onAccent, Palette.accent)
                                         .frame(width: 8, height: 8)
-                                        .offset(x: 5, y: -5)
+                                        .offset(x: 4, y: -4)
                                 }
                             }
+                        }
                     }
+                    .controlSize(.small)
                     .help(readAloudHelp)
                     .accessibilityLabel("Read Aloud")
                     .disabled(store.selectedDocument == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        store.isPreviewEnabled.toggle()
-                    } label: {
-                        Label("Preview", systemImage: store.isPreviewEnabled ? "eye.fill" : "eye")
-                    }
-                    .help("Toggle Markdown preview (Shift-Command-R)")
                 }
             }
         }

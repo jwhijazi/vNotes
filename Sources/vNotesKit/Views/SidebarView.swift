@@ -105,13 +105,24 @@ struct SidebarView: View {
             settingsRow
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            // Both creation actions stay in one group over the library column,
+            // so the toolbar keeps three groups in total and macOS 26 gives the
+            // pair a single glass capsule. Each action also lives in the File
+            // menu with a shortcut and in the sidebar context menu.
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     store.newNote()
                 } label: {
                     Label("New Note", systemImage: "square.and.pencil")
                 }
                 .help("Create a note (Command-N)")
+
+                Button {
+                    store.namingRequest = .newFolder
+                } label: {
+                    Label("New Folder…", systemImage: "folder.badge.plus")
+                }
+                .help("Create a folder (Shift-Command-N)")
             }
         }
         .onDeleteCommand {

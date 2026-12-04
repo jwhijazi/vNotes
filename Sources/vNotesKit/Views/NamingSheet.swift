@@ -90,6 +90,7 @@ struct NamingSheet: View {
     let onCancel: () -> Void
 
     @State private var name: String
+    @FocusState private var nameFieldFocused: Bool
 
     init(request: NamingRequest,
          onSubmit: @escaping (String) -> Void,
@@ -113,6 +114,7 @@ struct NamingSheet: View {
             TextField(request.placeholder, text: $name)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(request.placeholder)
+                .focused($nameFieldFocused)
                 .onSubmit(submit)
 
             HStack {
@@ -127,7 +129,11 @@ struct NamingSheet: View {
         .padding(20)
         .frame(width: 380)
         .fixedSize(horizontal: false, vertical: true)
-        .vNotesNoInitialFocus()
+        .onAppear {
+            // A naming sheet has one job: typing the name. Focus the field when
+            // the sheet appears and leave it focused; no first-responder reset.
+            nameFieldFocused = true
+        }
     }
 
     private var trimmedName: String {

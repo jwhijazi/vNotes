@@ -66,7 +66,8 @@ One navigation level in the sidebar, with two filter levels at most:
 
 Search is library-wide and replaces the sidebar's filter sections with results.
 The field sits at the top of the sidebar, above Folders, and Command-Option-F
-focuses it. A magnifier in the detail toolbar focuses the same field. Find in
+focuses it (also Edit > Search Notes…). There is no magnifier in the detail
+toolbar; the sidebar field is the one search control. Find in
 the open note stays on Command-F and lives in its own bar. It searches the
 source while editing and the rendered text in Markdown preview; replace stays
 editing-only.
@@ -120,11 +121,11 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Move To | File, context | — | Folder submenu, including No Folder |
 | Move to Trash | File, context | Delete in list | Confirmation first |
 | Version History… | File | — | Opens the history sheet |
-| New Folder… | File, sidebar context | — | Names a folder |
+| New Folder… | File, sidebar context, toolbar | ⇧⌘N | Names a folder |
 | Undo / Redo | Edit | ⌘Z / ⇧⌘Z | Standard responder chain; names the action |
 | Find… | Edit | ⌘F | Shows the in-note find bar |
 | Find Next / Previous | Edit | ⌘G / ⇧⌘G | Moves through matches |
-| Search Notes | sidebar field, toolbar | ⌥⌘F | Focuses the library search field; opens the sidebar first when it is collapsed |
+| Search Notes | sidebar field, Edit menu | ⌥⌘F | Focuses the library search field; opens the sidebar first when it is collapsed |
 | Markdown Preview | Format | ⇧⌘R | Toggles rendered view |
 | Show/Hide Sidebar | View | Control-⌘S | System `SidebarCommands` |
 | Show/Hide Inspector | View | Control-⌘I | System `InspectorCommands` |
@@ -244,8 +245,10 @@ stays calm; the content carries the color.
   badge anatomy.
 - SF Symbols only, monochrome, with `.help` and an accessibility label.
 - Icon-only controls get a 20 × 20 pt minimum hit area.
-- No control is focused when the window or a sheet opens. Only a note being
-  created or explicitly switched to focuses the editor.
+- No control is focused when the window or a sheet opens. Two exceptions: a
+  note being created or explicitly switched to focuses the editor, and the
+  naming sheet (New Folder, Rename, Add Tag) focuses and keeps focus on its one
+  text field, because typing the name is the sheet's only job.
 - Sheets size to their content and scroll only when taller than the screen.
 - System transitions only. No new custom animation without a named motion token
   and a Reduce Motion check. The sidebar and tab waveform are the documented
