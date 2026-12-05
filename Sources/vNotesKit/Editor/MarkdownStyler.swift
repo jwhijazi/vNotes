@@ -15,6 +15,13 @@ final class MarkdownStyler {
         let accent: String
     }
 
+    /// The text that was styled last, so a restyle can start from where the
+    /// previous one finished instead of redoing the whole note.
+    private var styledText: String = ""
+    /// Blocks that were styled as fenced code, kept so they can be put back
+    /// when a restyle has to undo them.
+    private var styledCodeBlocks: [NSRange] = []
+
     private struct InlineHit {
         enum Kind { case code, bold, italic, strike, link }
         let kind: Kind
@@ -42,7 +49,37 @@ final class MarkdownStyler {
             .foregroundColor: NSColor.labelColor
         ]
 
+        // Restyling the whole note on every keystroke is what makes AppKit
+        // re-lay out the document view, and that re-layout is what jumps the
+        // scroll position. When only a few characters changed, restyle the
+        // lines around the edit and leave the rest of the note alone.
+        let editRange = changedRange(from: styledText, to: textView.string)
+        let incremental = !force
+            && editRange != nil
+            && !overlapsCodeBlock(editRange ?? NSRange(location: 0, length: 0))
+
         storage.beginEditing()
+        if let editRange, incremental {
+            let lineRange = lineRange(around: editRange, in: storage)
+            storage.setAttributes(baseAttributes, range: lineRange)
+            storage.addAttribute(.paragraphStyle, value: paragraphStyle, range: lineRange)
+            var codeBlocks = styledCodeBlocks
+            if enabled, lineRange.length > 0 {
+                let blocks = applyMarkdown(to: storage,
+                                           baseFont: baseFont,
+                                           baseParagraphStyle: paragraphStyle,
+                                           range: lineRange)
+                codeBlocks = mergedCodeBlocks(styledCodeBlocks, blocks, lineRange)
+            }
+            storage.endEditing()
+            if let noteTextView = textView as? NoteTextView {
+                noteTextView.codeBlockRanges = codeBlocks
+            }
+            styledText = textView.string
+            styledCodeBlocks = codeBlocks
+            return
+        }
+
         storage.setAttributes(baseAttributes, range: fullRange)
         storage.addAttribute(.paragraphStyle, value: paragraphStyle, range: fullRange)
         var codeBlocks: [NSRange] = []
@@ -53,23 +90,78 @@ final class MarkdownStyler {
         }
         storage.endEditing()
 
+        styledText = textView.string
+        styledCodeBlocks = codeBlocks
         if let noteTextView = textView as? NoteTextView {
             noteTextView.codeBlockRanges = codeBlocks
         }
+    }
+
+    /// The range of characters that changed between two versions of the note.
+    private func changedRange(from old: String, to new: String) -> NSRange? {
+        guard old != new else { return nil }
+        let oldNS = old as NSString
+        let newNS = new as NSString
+        var prefix = 0
+        let shortest = min(oldNS.length, newNS.length)
+        while prefix < shortest,
+              oldNS.character(at: prefix) == newNS.character(at: prefix) {
+            prefix += 1
+        }
+        var suffix = 0
+        while suffix < shortest - prefix,
+              oldNS.character(at: oldNS.length - 1 - suffix)
+                == newNS.character(at: newNS.length - 1 - suffix) {
+            suffix += 1
+        }
+        let oldChanged = NSRange(location: prefix,
+                                 length: oldNS.length - suffix - prefix)
+        let newChanged = NSRange(location: prefix,
+                                 length: newNS.length - suffix - prefix)
+        return NSIntersectionRange(oldChanged, newChanged).length > 0
+            ? newChanged
+            : NSRange(location: prefix, length: 0)
+    }
+
+    /// The whole lines that contain the changed range.
+    private func lineRange(around range: NSRange, in storage: NSTextStorage) -> NSRange {
+        let ns = storage.string as NSString
+        let location = min(range.location, max(0, ns.length - 1))
+        let start = ns.lineRange(for: NSRange(location: location, length: 0)).location
+        let endLocation = min(NSMaxRange(range), ns.length)
+        var end = ns.length
+        if endLocation < ns.length {
+            end = ns.lineRange(for: NSRange(location: endLocation, length: 0)).location
+        }
+        return NSRange(location: start, length: max(0, end - start))
+    }
+
+    private func overlapsCodeBlock(_ range: NSRange) -> Bool {
+        styledCodeBlocks.contains { NSIntersectionRange($0, range).length > 0 }
+    }
+
+    private func mergedCodeBlocks(_ existing: [NSRange],
+                                  _ added: [NSRange],
+                                  _ lineRange: NSRange) -> [NSRange] {
+        var result = existing.filter { NSIntersectionRange($0, lineRange).length == 0 }
+        result.append(contentsOf: added)
+        return result.sorted { $0.location < $1.location }
     }
 
     // MARK: - Blocks
 
     private func applyMarkdown(to storage: NSTextStorage,
                                baseFont: NSFont,
-                               baseParagraphStyle: NSParagraphStyle) -> [NSRange] {
+                               baseParagraphStyle: NSParagraphStyle,
+                               range: NSRange? = nil) -> [NSRange] {
         let ns = storage.string as NSString
-        var cursor = 0
+        let region = range ?? NSRange(location: 0, length: ns.length)
+        var cursor = region.location
         var inFence = false
         var fenceStart: NSRange?
         var codeBlocks: [NSRange] = []
 
-        while cursor < ns.length {
+        while cursor < NSMaxRange(region) {
             let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
             cursor = NSMaxRange(lineRange)
 

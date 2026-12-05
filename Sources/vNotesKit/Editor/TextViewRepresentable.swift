@@ -77,6 +77,13 @@ public struct TextViewRepresentable: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
+        // Spell checking stays on for the red underlines, but the inline
+        // completion popover and the correction panel crash AppKit on macOS
+        // 27 while typing. Both are opt-in popovers the person never asked
+        // for in a plain text note.
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.inlinePredictionType = .no
+        textView.mathExpressionCompletionType = .no
         textView.textContainerInset = NSSize(width: 20, height: 20)
         textView.backgroundColor = .textBackgroundColor
         textView.drawsBackground = true

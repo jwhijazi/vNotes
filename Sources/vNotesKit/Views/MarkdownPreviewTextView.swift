@@ -314,22 +314,56 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
             popover.animates = true
             popover.delegate = self
             popover.contentViewController = host
-            popover.contentSize = NSSize(width: 360, height: 240)
+            // A small initial height matches the loading card. Showing the
+            // old 240 pt default made the card appear far from the link and
+            // jump when SwiftUI reported its real size.
+            popover.contentSize = NSSize(width: 360, height: 120)
+            popoverURL = url
+            popoverRange = range
             popover.show(relativeTo: anchorRect(for: range, in: textView),
                          of: textView,
                          preferredEdge: .maxY)
             self.popover = popover
-            popoverURL = url
-            popoverRange = range
+            pinPopoverToLink()
         }
 
         private func resizePopover(to size: CGSize) {
-            guard let popover, popover.isShown else { return }
+            guard let popover, popover.isShown,
+                  let textView,
+                  let range = popoverRange else { return }
             let width = max(320, size.width)
             let height = max(80, size.height)
             guard abs(popover.contentSize.width - width) > 1
                     || abs(popover.contentSize.height - height) > 1 else { return }
             popover.contentSize = NSSize(width: width, height: height)
+            DispatchQueue.main.async { [weak self] in
+                self?.pinPopoverToLink()
+            }
+        }
+
+        /// A shown popover keeps its top edge fixed when its height changes.
+        /// When it sits above the link, that top edge is the far edge, so the
+        /// card drifts up and away from the link. Pin the anchored edge back
+        /// against the link after a size or layout change.
+        private func pinPopoverToLink() {
+            guard let popover, popover.isShown,
+                  let textView,
+                  let range = popoverRange,
+                  let window = popover.contentViewController?.view.window,
+                  let textViewWindow = textView.window else { return }
+            let anchor = anchorRect(for: range, in: textView)
+            let anchorScreen = textViewWindow.convertToScreen(
+                textView.convert(anchor, to: nil)
+            )
+            var frame = window.frame
+            if frame.minY >= anchorScreen.midY {
+                // The card is above the link; pin its bottom edge.
+                frame.origin.y = anchorScreen.maxY
+            } else {
+                // The card is below the link; pin its top edge.
+                frame.origin.y = anchorScreen.minY - frame.height
+            }
+            window.setFrame(frame, display: true)
         }
 
         private func anchorRect(for range: NSRange, in textView: NSTextView) -> NSRect {
@@ -347,8 +381,16 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         private func closePopover() {
             popoverCloseTimer?.invalidate()
             popoverCloseTimer = nil
-            popover?.performClose(nil)
-            popover = nil
+            if let closing = popover {
+                // Keep the hosting controller alive through the close
+                // animation. Releasing it inside the close can leave AppKit
+                // with a dangling view during a pending layout pass.
+                popover = nil
+                closing.performClose(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    _ = closing
+                }
+            }
             popoverURL = nil
             popoverRange = nil
         }
@@ -368,6 +410,16 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         private func isWebLink(_ url: URL) -> Bool {
             guard let scheme = url.scheme?.lowercased() else { return false }
             return scheme == "http" || scheme == "https"
+        }
+
+        func popoverDidShow(_ notification: Notification) {
+            guard (notification.object as? NSPopover) === popover else { return }
+            pinPopoverToLink()
+            // The hosting controller can apply its measured size one run loop
+            // after the show animation starts.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.pinPopoverToLink()
+            }
         }
 
         func popoverDidClose(_ notification: Notification) {
