@@ -219,6 +219,7 @@ struct AssistantNoteSheet: View {
                     TextEditor(text: $topic)
                         .font(.body)
                         .scrollContentBackground(.hidden)
+                        .scrollIndicators(.never)
                         .padding(4)
                         .frame(height: 60)
                         .focused($topicFocused)
@@ -261,6 +262,7 @@ struct AssistantNoteSheet: View {
             }
         }
         .formStyle(.grouped)
+        .scrollIndicators(.never)
         .frame(height: 300)
     }
 
@@ -322,8 +324,6 @@ struct AssistantNoteSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 220, alignment: .center)
     }
