@@ -160,7 +160,10 @@ public struct ContentView: View {
                 ideal: store.isAssistantPanelVisible ? 340 : 280,
                 max: store.isAssistantPanelVisible ? 520 : 360
             )
-            .padding(.leading, -4)
+            .overlay(alignment: .leading) {
+                InspectorResizeHandle()
+                    .frame(width: 0, height: 0)
+            }
             .toolbar {
                 if #available(macOS 26.0, *) {
                     ToolbarSpacer(.flexible)
