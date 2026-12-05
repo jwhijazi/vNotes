@@ -128,6 +128,28 @@ final class MarkdownTableTests: XCTestCase {
         XCTAssertFalse(style.textBlocks.isEmpty)
     }
 
+    func testPreviewKeepsTableStylesAfterHeadingAndParagraph() throws {
+        let source = """
+        # Water Use at Home
+
+        Water adds up in small places.
+
+        | Use | Litres |
+        | --- | --- |
+        | Shower | 40 |
+        | Dishwasher | 12 |
+        """
+        let content = MarkdownPreviewContent.make(source: source,
+                                                  baseFont: .systemFont(ofSize: 13),
+                                                  linkColor: .linkColor)
+        let range = (content.attributedString.string as NSString).range(of: "Shower")
+        XCTAssertNotEqual(range.location, NSNotFound)
+        let style = try XCTUnwrap(content.attributedString.attribute(
+            .paragraphStyle, at: range.location, effectiveRange: nil
+        ) as? NSParagraphStyle)
+        XCTAssertFalse(style.textBlocks.isEmpty)
+    }
+
     func testTableAfterParagraphStillRendersAsATable() throws {
         let source = """
         Text

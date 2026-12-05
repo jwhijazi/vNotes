@@ -29,6 +29,8 @@ public final class NoteStore: ObservableObject {
     @Published public var historyDocument: NoteDocument?
     /// One naming prompt per window, presented by `ContentView`.
     @Published public var namingRequest: NamingRequest?
+    /// The generated-note sheet, presented by `ContentView`.
+    @Published public var isAssistantNoteSheetPresented = false
     @Published public var isOrganizePanelVisible = true
     @Published public private(set) var recentNoteURLs: [URL] = []
 
@@ -170,6 +172,42 @@ public final class NoteStore: ObservableObject {
     /// Creates a new note and files it straight into a folder.
     public func newNote(in folder: URL?) {
         createNote(in: folder, focusEditor: true)
+    }
+
+    /// Opens the generated-note sheet. Like New Note, it does not need an
+    /// existing note.
+    public func beginAssistantNote() {
+        isAssistantNoteSheetPresented = true
+    }
+
+    /// Creates a note from a generated draft. The title becomes both the file
+    /// name and the first line, using the app's title convention.
+    @discardableResult
+    public func createNote(title: String, markdown: String, in folder: URL?) -> NoteDocument? {
+        var cleanTitle = cleanedNoteName(title)
+        while cleanTitle.hasPrefix("#") {
+            cleanTitle.removeFirst()
+        }
+        cleanTitle = cleanTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, !body.isEmpty else { return nil }
+
+        saveCurrentIfNeeded()
+
+        let content = "# \(cleanTitle)\n\n\(body)\n"
+        let document = NoteDocument(content: content)
+        document.fileURL = library.allocateURL(named: cleanTitle, in: folder)
+        openDocuments.append(document)
+        currentDocument = document
+        save(document)
+        if let url = document.fileURL {
+            recordRecent(url)
+        }
+        libraryRevision += 1
+        persistOpenTabs()
+        editor.requestFocus(for: document.id, content: document.content)
+        statusMessage = "Created “\(cleanTitle)”"
+        return document
     }
 
     /// New notes are written immediately so they appear in the sidebar and

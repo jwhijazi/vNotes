@@ -28,6 +28,12 @@ public struct AppCommands: Commands {
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(store == nil)
 
+            Button("New Note with Assistant…") {
+                store?.beginAssistantNote()
+            }
+            .keyboardShortcut("n", modifiers: [.option, .command])
+            .disabled(store == nil)
+
             Divider()
 
             Button("Open…") {

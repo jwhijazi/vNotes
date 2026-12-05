@@ -11,6 +11,8 @@ enum AssistantProviderError: LocalizedError, Equatable, Sendable {
     case server(Int)
     case network(String)
     case invalidResponse
+    case missingModel
+    case emptyResponse
 
     var errorDescription: String? {
         switch self {
@@ -30,6 +32,10 @@ enum AssistantProviderError: LocalizedError, Equatable, Sendable {
             return message
         case .invalidResponse:
             return "The provider returned an unexpected response."
+        case .missingModel:
+            return "Choose a model in Assistant Settings."
+        case .emptyResponse:
+            return "The provider returned an empty answer. Try again."
         }
     }
 }
@@ -93,20 +99,7 @@ struct AssistantProviderClient: Sendable {
             throw AssistantProviderError.network(error.localizedDescription)
         }
 
-        switch response.statusCode {
-        case 200..<300:
-            break
-        case 401:
-            throw AssistantProviderError.unauthorized
-        case 403:
-            throw AssistantProviderError.forbidden
-        case 404:
-            throw AssistantProviderError.notFound
-        case 429:
-            throw AssistantProviderError.rateLimited
-        default:
-            throw AssistantProviderError.server(response.statusCode)
-        }
+        try Self.check(status: response.statusCode)
 
         guard let list = try? JSONDecoder().decode(ModelList.self, from: data) else {
             throw AssistantProviderError.invalidResponse
@@ -135,7 +128,26 @@ struct AssistantProviderClient: Sendable {
         return url
     }
 
-    private static func message(for error: URLError, host: String?) -> String {
+    /// Maps an HTTP status to the interface's error words. Shared with the
+    /// streaming completion client.
+    static func check(status: Int) throws {
+        switch status {
+        case 200..<300:
+            return
+        case 401:
+            throw AssistantProviderError.unauthorized
+        case 403:
+            throw AssistantProviderError.forbidden
+        case 404:
+            throw AssistantProviderError.notFound
+        case 429:
+            throw AssistantProviderError.rateLimited
+        default:
+            throw AssistantProviderError.server(status)
+        }
+    }
+
+    static func message(for error: URLError, host: String?) -> String {
         switch error.code {
         case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost:
             let target = host ?? "the provider"

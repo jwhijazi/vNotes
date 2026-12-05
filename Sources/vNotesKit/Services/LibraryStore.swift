@@ -90,6 +90,19 @@ public struct LibraryStore {
         return candidate
     }
 
+    /// Picks a free file name inside the library for a note with a known title.
+    public func allocateURL(named name: String, in folder: URL? = nil) -> URL {
+        let directory = folder ?? notesURL
+        let stem = name.isEmpty ? "Untitled" : name
+        var candidate = directory.appendingPathComponent("\(stem).md")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(stem) \(counter).md")
+            counter += 1
+        }
+        return candidate
+    }
+
     public func documentsCount() -> Int {
         noteFiles().count
     }

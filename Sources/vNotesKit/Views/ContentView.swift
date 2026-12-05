@@ -221,6 +221,9 @@ public struct ContentView: View {
                 store.namingRequest = nil
             }
         }
+        .sheet(isPresented: $store.isAssistantNoteSheetPresented) {
+            AssistantNoteSheet(store: store)
+        }
         .alert("Error", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }

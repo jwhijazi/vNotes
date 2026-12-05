@@ -65,6 +65,18 @@ public enum NoteTitle {
         return lines.joined(separator: "\n")
     }
 
+    /// Splits a note into the line that provides its title and the text after
+    /// it. The title convention matches `title(in:fallback:)`.
+    public static func titleAndBody(in text: String) -> (title: String, body: String)? {
+        let lines = text.components(separatedBy: "\n")
+        guard let index = lines.firstIndex(where: { title(fromLine: $0) != nil }),
+              let title = title(fromLine: lines[index]) else {
+            return nil
+        }
+        let body = lines.dropFirst(index + 1).joined(separator: "\n")
+        return (title, body)
+    }
+
     private static func title(fromLine rawLine: String) -> String? {
         var line = rawLine.trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { return nil }

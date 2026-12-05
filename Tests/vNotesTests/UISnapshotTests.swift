@@ -528,6 +528,127 @@ final class UISnapshotTests: XCTestCase {
                         styleMask: [.titled, .closable])
     }
 
+    func testAssistantNoteSheetLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantNote-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.lmStudio.makeProvider()
+        provider.model = "llama3.2"
+        try providers.save(provider, apiKey: "")
+
+        let view = AssistantNoteSheet(store: makeStore(), providers: providers)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 660, height: 780),
+                        named: "ui-assistant-note",
+                        title: "New Note with Assistant",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testAssistantNoteDraftLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantDraft-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.lmStudio.makeProvider()
+        provider.model = "llama3.2"
+        try providers.save(provider, apiKey: "")
+
+        let draft = GeneratedNote(
+            title: "A Short Guide to Water",
+            body: """
+            Water is essential to life. Small changes at home add up.
+
+            ## Why it matters
+
+            - Fix leaks instead of ignoring them.
+            - Run the dishwasher only when it is full.
+            - Water plants in the early morning.
+
+            ## A simple habit
+
+            Keep a bottle by the tap and refill it instead of reaching for a new one.
+            """
+        )
+        let view = AssistantNoteSheet(store: makeStore(),
+                                      providers: providers,
+                                      topic: "A short guide to water",
+                                      draft: draft)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 660, height: 780),
+                        named: "ui-assistant-note-draft",
+                        title: "New Note with Assistant",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testAssistantNoteWithoutProviderLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantSetup-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        let view = AssistantNoteSheet(store: makeStore(), providers: providers)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 660, height: 780),
+                        named: "ui-assistant-note-setup",
+                        title: "New Note with Assistant",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testAssistantNotePreviewLightAndDark() throws {
+        // Offscreen snapshots flatten NSTextTable rows. The live sheet renders
+        // the grid; MarkdownTableTests covers the table paragraph styles.
+        let suite = "vNotesSnapshotsAssistantPreview-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.lmStudio.makeProvider()
+        provider.model = "llama3.2"
+        try providers.save(provider, apiKey: "")
+
+        let draft = GeneratedNote(
+            title: "Water Use at Home",
+            body: """
+            Water adds up in small places.
+
+            | Use | Litres |
+            | --- | --- |
+            | Shower | 40 |
+            | Dishwasher | 12 |
+            | Garden | 30 |
+
+            ## One change
+
+            Fix the leaking tap first.
+            """
+        )
+        let view = AssistantNoteSheet(store: makeStore(),
+                                      providers: providers,
+                                      topic: "Water use at home",
+                                      draft: draft,
+                                      showsPreview: true)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 660, height: 780),
+                        named: "ui-assistant-note-preview",
+                        title: "New Note with Assistant",
+                        styleMask: [.titled, .closable])
+    }
+
     func testProviderMarksLightAndDark() throws {
         let providers = AssistantProviderPreset.all.map { $0.makeProvider() }
 

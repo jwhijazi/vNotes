@@ -93,8 +93,9 @@ A sheet, not the panel, so it can be wide and focused.
 2. They type a topic, choose an optional folder, and choose **Short**,
    **Medium**, or **Long**.
 3. They press **Generate**.
-4. The sheet shows an **editable title** and **editable body**, with
-   **Regenerate** and **Create Note**.
+4. The sheet shows an **editable title** and **editable body**, with **Edit /
+   Preview**, **Regenerate**, and **Create Note**. Preview renders the Markdown,
+   including tables, before the note is created.
 5. **Create Note** writes a normal note to the chosen folder, opens it in a new
    tab, and selects it. Cancel writes nothing.
 

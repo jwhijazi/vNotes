@@ -123,6 +123,7 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Move to Trash | File, context | Delete in list | Confirmation first |
 | Version History… | File | — | Opens the history sheet |
 | New Folder… | File, sidebar context, toolbar | ⇧⌘N | Names a folder |
+| New Note with Assistant… | File | ⌥⌘N | Opens the generated-note sheet; nothing is saved until Create Note |
 | Undo / Redo | Edit | ⌘Z / ⇧⌘Z | Standard responder chain; names the action |
 | Find… | Edit | ⌘F | Shows the in-note find bar |
 | Find Next / Previous | Edit | ⌘G / ⇧⌘G | Moves through matches |

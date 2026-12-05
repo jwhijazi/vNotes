@@ -380,6 +380,7 @@ public struct PreferencesView: View {
             Section("File") {
                 shortcutRow("New Note", "⌘N")
                 shortcutRow("New Folder…", "⇧⌘N")
+                shortcutRow("New Note with Assistant…", "⌥⌘N")
                 shortcutRow("Open…", "⌘O")
                 shortcutRow("Close Tab", "⌘W")
                 shortcutRow("Close Window", "⇧⌘W")

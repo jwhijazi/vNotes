@@ -1,0 +1,42 @@
+import Foundation
+
+/// How long a generated note should be.
+enum NoteLength: String, CaseIterable, Identifiable, Sendable {
+    case short
+    case medium
+    case long
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .short: return "Short"
+        case .medium: return "Medium"
+        case .long: return "Long"
+        }
+    }
+
+    var instruction: String {
+        switch self {
+        case .short: return "Keep the note to about 150–250 words."
+        case .medium: return "Keep the note to about 400–600 words."
+        case .long: return "Keep the note to about 800–1,200 words."
+        }
+    }
+}
+
+/// The instruction every Assistant request carries. It is deliberately fixed
+/// in v1, so local and cloud providers behave the same way.
+enum AssistantInstructions {
+    static let base = """
+    You are the Assistant in vNotes, a Markdown notes app for macOS. You are a helpful assistant focused on documents, notes, and writing. Always answer in Markdown: headings, paragraphs, lists, tables, links, and fenced code where they help. Never return HTML. Never wrap an entire answer in a single code fence. When note text is provided as context, base your answer on it and do not invent details that are not there. If the context does not contain the answer, say so plainly. Keep the writing clear and concise.
+    """
+
+    static let generateTask = """
+    Write a complete, well-structured Markdown note about the topic below. Start with one level-one heading as the title. Use short sections and lists where they help. Do not add a table of contents. Do not wrap the note in a code fence. Return only the note.
+    """
+
+    static func generateNote(length: NoteLength) -> String {
+        "\(base)\n\n\(generateTask)\n\n\(length.instruction)"
+    }
+}
