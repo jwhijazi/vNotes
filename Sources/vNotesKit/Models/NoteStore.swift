@@ -7,6 +7,8 @@ import Foundation
 public final class NoteStore: ObservableObject {
     public let library: LibraryStore
     public let editor = EditorController()
+    /// The Assistant panel's in-memory conversations, one per open note.
+    let assistant = AssistantChatStore()
     /// Undo manager for library-level actions (rename, move, …).
     public let undoManager = UndoManager()
 
@@ -14,11 +16,18 @@ public final class NoteStore: ObservableObject {
     @Published public private(set) var openDocuments: [NoteDocument] = []
     /// The active tab. `selectedDocument` is the view-facing name.
     @Published public private(set) var currentDocument: NoteDocument? {
-        didSet { observeCurrentDocument() }
+        didSet {
+            if let oldValue, oldValue.id != currentDocument?.id {
+                assistant.stop(oldValue.id, status: "Stopped when you switched notes.")
+            }
+            observeCurrentDocument()
+        }
     }
     @Published public var searchQuery = ""
     @Published public var searchResults: [SearchResult] = []
     @Published public var isPreviewEnabled = false
+    /// Whether the right column is showing the Assistant instead of the Inspector.
+    @Published public var isAssistantPanelVisible = false
     @Published public var statusMessage = "" {
         didSet {
             guard statusMessage != oldValue else { return }

@@ -1,0 +1,402 @@
+import AppKit
+import SwiftUI
+
+enum AssistantContextMode: Hashable {
+    case selection
+    case wholeNote
+}
+
+/// The right-side Assistant panel. It replaces the inspector while it is open
+/// and keeps one in-memory conversation per note.
+struct AssistantPanelView: View {
+    @ObservedObject private var store: NoteStore
+    @ObservedObject private var chat: AssistantChatStore
+    @ObservedObject private var providers: AssistantProviderStore
+    @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var themeStore = ThemeStore.shared
+
+    @Environment(\.openSettings) private var openSettings
+
+    @State private var prompt = ""
+    @State private var contextMode: AssistantContextMode = .selection
+    @State private var previewController = EditorController()
+    @FocusState private var composerFocused: Bool
+
+    init(store: NoteStore, providers: AssistantProviderStore = .shared) {
+        _store = ObservedObject(wrappedValue: store)
+        _chat = ObservedObject(wrappedValue: store.assistant)
+        _providers = ObservedObject(wrappedValue: providers)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+
+            if document != nil {
+                contextSection
+                Divider()
+            }
+
+            conversation
+            Divider()
+            composer
+        }
+        .onAppear {
+            if canType {
+                composerFocused = true
+            }
+        }
+        .onChange(of: store.selectedDocument?.id) { oldID, newID in
+            if let oldID, oldID != newID {
+                // NoteStore also stops the stream; this keeps the panel's
+                // status text right when the view is open.
+                chat.stop(oldID, status: "Stopped when you switched notes.")
+            }
+            prompt = ""
+            contextMode = .selection
+        }
+    }
+
+    private var document: NoteDocument? {
+        store.selectedDocument
+    }
+
+    private var documentID: UUID? {
+        document?.id
+    }
+
+    private var messages: [AssistantChatMessage] {
+        guard let documentID else { return [] }
+        return chat.messages(for: documentID)
+    }
+
+    private var provider: AssistantProvider? {
+        providers.defaultProvider
+    }
+
+    private var providerProblem: String? {
+        guard let provider else {
+            return "Add a provider in Assistant Settings."
+        }
+        if provider.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Choose a model in Assistant Settings."
+        }
+        if provider.requiresKey && !providers.hasSavedKey(for: provider) {
+            return "Add an API key in Assistant Settings."
+        }
+        return nil
+    }
+
+    private var context: AssistantContext {
+        AssistantContext.make(
+            selection: effectiveContextMode == .selection ? store.editor.selectedText : nil,
+            note: document?.content ?? ""
+        )
+    }
+
+    /// The picker and the chip agree: with no selection the effective context
+    /// is the whole note, even if Selection was chosen earlier.
+    private var effectiveContextMode: AssistantContextMode {
+        let hasSelection = !store.editor.selectedText
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return hasSelection ? contextMode : .wholeNote
+    }
+
+    private var contextModeBinding: Binding<AssistantContextMode> {
+        Binding(
+            get: { effectiveContextMode },
+            set: { contextMode = $0 }
+        )
+    }
+
+    private var canType: Bool {
+        document != nil && providerProblem == nil
+    }
+
+    private var isStreaming: Bool {
+        guard let documentID else { return false }
+        return chat.isStreaming(documentID)
+    }
+
+    private var canSend: Bool {
+        canType
+            && !isStreaming
+            && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var currentError: String? {
+        guard let documentID else { return nil }
+        return chat.error(for: documentID)
+    }
+
+    private var currentStatus: String? {
+        guard let documentID else { return nil }
+        return chat.status(for: documentID)
+    }
+
+    private var bodyFont: Font {
+        prefs.useMonospacedFont ? .body.monospaced() : .body
+    }
+
+    private var previewBaseFont: NSFont {
+        if prefs.useMonospacedFont {
+            return NSFont.monospacedSystemFont(ofSize: prefs.fontSize, weight: .regular)
+        }
+        return NSFont.systemFont(ofSize: prefs.fontSize)
+    }
+
+    private var linkColor: NSColor {
+        let accent = Palette.accentNSColor
+        return NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return AccentColor.text(for: accent, isDark: isDark)
+        }
+    }
+
+    private var conversationSource: String {
+        messages.map { message in
+            let label = message.role == .user ? "**You**" : "**Assistant**"
+            let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "\(label)\n\n\(text.isEmpty ? "…" : text)"
+        }
+        .joined(separator: "\n\n---\n\n")
+    }
+
+    private var composerPlaceholder: String {
+        if document == nil {
+            return "Open a note to ask about it."
+        }
+        if providerProblem != nil {
+            return "Set up the Assistant in Settings."
+        }
+        return "Ask about this note…"
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if let provider {
+                    ProviderMark(provider: provider)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Assistant")
+                            .font(.headline)
+
+                        Text(provider.model.isEmpty
+                             ? provider.name
+                             : "\(provider.name) · \(provider.model)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Text(provider.kind.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(.secondary)
+                    Text("Assistant")
+                        .font(.headline)
+                    Spacer()
+                }
+
+                Button {
+                    newChat()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .buttonStyle(.borderless)
+                .help("Start a new chat")
+                .accessibilityLabel("New chat")
+                .disabled(document == nil || (messages.isEmpty && prompt.isEmpty))
+            }
+
+            if let providerProblem {
+                HStack(spacing: 8) {
+                    Text(providerProblem)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+
+                    Spacer(minLength: 6)
+
+                    Button("Open Settings") {
+                        openAssistantSettings()
+                    }
+                    .controlSize(.mini)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    // MARK: - Context
+
+    private var contextSection: some View {
+        VStack(alignment: .center, spacing: 8) {
+            Text(document?.displayTitle ?? "")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+
+            Picker("Context", selection: contextModeBinding) {
+                Text("Selection")
+                    .tag(AssistantContextMode.selection)
+                Text("Whole Note")
+                    .tag(AssistantContextMode.wholeNote)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 210)
+
+            Text(context.chip)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: - Conversation
+
+    @ViewBuilder
+    private var conversation: some View {
+        if document == nil {
+            emptyState(
+                title: "Open a note to ask about it",
+                message: "The Assistant answers questions about the note in the editor."
+            )
+        } else if messages.isEmpty {
+            emptyState(
+                title: "Ask about this note",
+                message: "Choose a selection or the whole note, then ask a question."
+            )
+        } else {
+            MarkdownPreviewTextView(source: conversationSource,
+                                    baseFont: previewBaseFont,
+                                    linkColor: linkColor,
+                                    maxContentWidth: nil,
+                                    styleKey: themeStore.accent.rawValue,
+                                    controller: previewController,
+                                    sticksToBottom: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func emptyState(title: String, message: String) -> some View {
+        VStack(spacing: 10) {
+            EmptyStateBadge(systemImage: "sparkles")
+
+            Text(title)
+                .font(.callout.weight(.medium))
+
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Composer
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("", text: $prompt, prompt: Text(composerPlaceholder), axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(bodyFont)
+                .lineLimit(1...5)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .focused($composerFocused)
+                .disabled(!canType)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5))
+                )
+
+            HStack(spacing: 8) {
+                if isStreaming {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Answering…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let currentStatus {
+                    Text(currentStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else if let currentError {
+                    Text(currentError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 8)
+
+                if isStreaming {
+                    Button("Stop") {
+                        if let documentID {
+                            chat.stop(documentID)
+                        }
+                    }
+                } else {
+                    Button("Send") {
+                        send()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSend)
+                    .keyboardShortcut(.return, modifiers: .command)
+                }
+            }
+        }
+        .padding(16)
+    }
+
+    // MARK: - Actions
+
+    private func send() {
+        guard let documentID, canSend else { return }
+        let title = document?.displayTitle ?? "Untitled"
+
+        if chat.send(documentID: documentID,
+                     title: title,
+                     context: context,
+                     prompt: prompt) {
+            prompt = ""
+            composerFocused = true
+        }
+    }
+
+    private func newChat() {
+        guard let documentID else { return }
+        chat.clear(documentID)
+        prompt = ""
+        composerFocused = canType
+    }
+
+    private func openAssistantSettings() {
+        UserDefaults.standard.set(SettingsTab.assistant.rawValue,
+                                  forKey: SettingsTab.storageKey)
+        openSettings()
+    }
+}

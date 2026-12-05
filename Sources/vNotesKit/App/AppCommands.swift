@@ -268,6 +268,10 @@ public struct AppCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Toggle("Assistant", isOn: assistantBinding)
+                .keyboardShortcut("a", modifiers: [.option, .command])
+                .disabled(store == nil)
+
             Divider()
 
             Button("Next Tab") {
@@ -306,6 +310,13 @@ public struct AppCommands: Commands {
         Binding(
             get: { store?.isPreviewEnabled ?? false },
             set: { store?.isPreviewEnabled = $0 }
+        )
+    }
+
+    private var assistantBinding: Binding<Bool> {
+        Binding(
+            get: { store?.isAssistantPanelVisible ?? false },
+            set: { store?.isAssistantPanelVisible = $0 }
         )
     }
 

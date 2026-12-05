@@ -129,6 +129,7 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Find Next / Previous | Edit | ⌘G / ⇧⌘G | Moves through matches |
 | Search Notes | sidebar field, Edit menu | ⌥⌘F | Focuses the library search field; opens the sidebar first when it is collapsed |
 | Markdown Preview | Format | ⇧⌘R | Toggles rendered view |
+| Show/Hide Assistant | View, toolbar | ⌥⌘A | Shows the Assistant in place of the Inspector |
 | Insert Table… | Format, editor context menu | ⌃⌘T | Opens the table sheet; right-click inside a table opens Edit Table… |
 | Show/Hide Sidebar | View | Control-⌘S | System `SidebarCommands` |
 | Show/Hide Inspector | View | Control-⌘I | System `InspectorCommands` |

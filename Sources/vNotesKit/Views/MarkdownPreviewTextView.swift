@@ -12,6 +12,9 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
     let maxContentWidth: CGFloat?
     let styleKey: String
     let controller: EditorController
+    /// Follow the newest text when the reader is already at the bottom. The
+    /// Assistant panel uses this while an answer streams.
+    var sticksToBottom = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -56,6 +59,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         coordinator.scrollView = scrollView
         coordinator.maxContentWidth = maxContentWidth
         coordinator.controller = controller
+        coordinator.sticksToBottom = sticksToBottom
         textView.onHover = { [weak coordinator] point in
             coordinator?.hover(at: point)
         }
@@ -78,6 +82,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         context.coordinator.scrollView = scrollView
         context.coordinator.maxContentWidth = maxContentWidth
         context.coordinator.controller = controller
+        context.coordinator.sticksToBottom = sticksToBottom
         context.coordinator.update(source: source,
                                    baseFont: baseFont,
                                    linkColor: linkColor,
@@ -106,6 +111,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         weak var scrollView: NSScrollView?
         weak var controller: EditorController?
         var maxContentWidth: CGFloat?
+        var sticksToBottom = false
 
         private var lastKey: Key?
         private var hoverTimer: Timer?
@@ -131,6 +137,10 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 
             dismissPreview()
             let origin = scrollView?.contentView.bounds.origin ?? .zero
+            let oldMaxY = scrollView.map {
+                max(0, textView.frame.height - $0.contentView.bounds.height)
+            } ?? 0
+            let wasAtBottom = origin.y >= oldMaxY - 24
 
             let content = MarkdownPreviewContent.make(source: source,
                                                       baseFont: baseFont,
@@ -148,7 +158,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
             if let scrollView {
                 scrollView.layoutSubtreeIfNeeded()
                 let maxY = max(0, textView.frame.height - scrollView.contentView.bounds.height)
-                let y = min(max(0, origin.y), maxY)
+                let y = (sticksToBottom && wasAtBottom) ? maxY : min(max(0, origin.y), maxY)
                 scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
                 scrollView.reflectScrolledClipView(scrollView.contentView)
             }

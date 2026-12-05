@@ -50,6 +50,47 @@ final class AssistantCompletionClientTests: XCTestCase {
         XCTAssertEqual(body.messages.map(\.role), ["user"])
     }
 
+    func testOpenAIRequestIncludesConversationHistory() throws {
+        var provider = AssistantProviderPreset.openAI.makeProvider()
+        provider.model = "gpt-test"
+
+        let request = try AssistantCompletionClient.request(
+            for: provider,
+            apiKey: "sk-test",
+            system: "System",
+            messages: [
+                .init(role: .user, content: "First"),
+                .init(role: .assistant, content: "Answer"),
+                .init(role: .user, content: "Second")
+            ]
+        )
+
+        let body = try JSONDecoder().decode(OpenAIBody.self, from: try XCTUnwrap(request.httpBody))
+        XCTAssertEqual(body.messages.map(\.role), ["system", "user", "assistant", "user"])
+        XCTAssertEqual(body.messages.map(\.content), ["System", "First", "Answer", "Second"])
+    }
+
+    func testAnthropicMergesConsecutiveRoles() throws {
+        var provider = AssistantProviderPreset.anthropic.makeProvider()
+        provider.model = "claude-test"
+
+        let request = try AssistantCompletionClient.request(
+            for: provider,
+            apiKey: "sk-ant",
+            system: "System",
+            messages: [
+                .init(role: .user, content: "One"),
+                .init(role: .user, content: "Two"),
+                .init(role: .assistant, content: "A"),
+                .init(role: .assistant, content: "B")
+            ]
+        )
+
+        let body = try JSONDecoder().decode(AnthropicBody.self, from: try XCTUnwrap(request.httpBody))
+        XCTAssertEqual(body.messages.map(\.role), ["user", "assistant"])
+        XCTAssertEqual(body.messages.map(\.content), ["One\n\nTwo", "A\n\nB"])
+    }
+
     func testOpenAIStreamYieldsTextDeltas() async throws {
         let box = StreamBox()
         let lines = [

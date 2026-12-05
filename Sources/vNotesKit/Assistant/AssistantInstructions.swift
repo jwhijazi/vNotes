@@ -36,7 +36,27 @@ enum AssistantInstructions {
     Write a complete, well-structured Markdown note about the topic below. Start with one level-one heading as the title. Use short sections and lists where they help. Do not add a table of contents. Do not wrap the note in a code fence. Return only the note.
     """
 
+    static let chatTask = """
+    Answer the person's question about the open note below. Return only the answer, in Markdown.
+    """
+
     static func generateNote(length: NoteLength) -> String {
         "\(base)\n\n\(generateTask)\n\n\(length.instruction)"
+    }
+
+    static func chat(title: String, context: AssistantContext) -> String {
+        let noteTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = context.kind == .selection ? "the person's selection" : "the whole note"
+        let body = context.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let contextText = body.isEmpty ? "(The note is empty.)" : body
+        return """
+        \(base)
+
+        \(chatTask)
+
+        The note is titled “\(noteTitle.isEmpty ? "Untitled" : noteTitle)”. The context below is \(label).
+
+        \(contextText)
+        """
     }
 }

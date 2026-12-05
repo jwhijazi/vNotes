@@ -1,5 +1,17 @@
 import Foundation
 
+/// One turn in a conversation. The Assistant panel sends the prior turns so
+/// follow-up questions keep their context.
+struct AssistantChatTurn: Equatable, Sendable {
+    enum Role: String, Sendable {
+        case user
+        case assistant
+    }
+
+    let role: Role
+    let content: String
+}
+
 /// Streams a chat completion from a provider. The model-list client stays
 /// separate so its transport is simple; this one is all about SSE.
 struct AssistantCompletionClient: Sendable {
@@ -39,13 +51,24 @@ struct AssistantCompletionClient: Sendable {
                 apiKey: String?,
                 system: String,
                 user: String) -> AsyncThrowingStream<String, Error> {
+        stream(for: provider,
+               apiKey: apiKey,
+               system: system,
+               messages: [AssistantChatTurn(role: .user, content: user)])
+    }
+
+    /// The multi-turn form used by the Assistant panel.
+    func stream(for provider: AssistantProvider,
+                apiKey: String?,
+                system: String,
+                messages: [AssistantChatTurn]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let request = try Self.request(for: provider,
                                                    apiKey: apiKey,
                                                    system: system,
-                                                   user: user)
+                                                   messages: messages)
                     let lines = try await streamTransport(request)
                     for try await line in lines {
                         try Task.checkCancellation()
@@ -72,6 +95,16 @@ struct AssistantCompletionClient: Sendable {
                         apiKey: String?,
                         system: String,
                         user: String) throws -> URLRequest {
+        try request(for: provider,
+                    apiKey: apiKey,
+                    system: system,
+                    messages: [AssistantChatTurn(role: .user, content: user)])
+    }
+
+    static func request(for provider: AssistantProvider,
+                        apiKey: String?,
+                        system: String,
+                        messages: [AssistantChatTurn]) throws -> URLRequest {
         guard !provider.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AssistantProviderError.missingModel
         }
@@ -103,10 +136,9 @@ struct AssistantCompletionClient: Sendable {
         case .openAICompatible:
             let payload = OpenAIChatRequest(
                 model: provider.model,
-                messages: [
-                    .init(role: "system", content: system),
-                    .init(role: "user", content: user)
-                ],
+                messages: [OpenAIChatRequest.Message(role: "system", content: system)]
+                    + messages.map { OpenAIChatRequest.Message(role: $0.role.rawValue,
+                                                               content: $0.content) },
                 stream: true
             )
             body = try JSONEncoder().encode(payload)
@@ -114,7 +146,7 @@ struct AssistantCompletionClient: Sendable {
             let payload = AnthropicMessageRequest(
                 model: provider.model,
                 system: system,
-                messages: [.init(role: "user", content: user)],
+                messages: anthropicMessages(from: messages),
                 maxTokens: 4096,
                 stream: true
             )
@@ -123,6 +155,28 @@ struct AssistantCompletionClient: Sendable {
 
         request.httpBody = body
         return request
+    }
+
+    /// Anthropic requires alternating roles and a user first. The conversation
+    /// normally satisfies that; merge any consecutive same-role turns so an
+    /// interrupted answer cannot break the next request.
+    private static func anthropicMessages(from turns: [AssistantChatTurn]) -> [AnthropicMessageRequest.Message] {
+        var merged: [AnthropicMessageRequest.Message] = []
+        for turn in turns {
+            let role = turn.role.rawValue
+            if let last = merged.last, last.role == role {
+                merged[merged.count - 1] = AnthropicMessageRequest.Message(
+                    role: role,
+                    content: last.content + "\n\n" + turn.content
+                )
+            } else {
+                merged.append(AnthropicMessageRequest.Message(role: role, content: turn.content))
+            }
+        }
+        if merged.first?.role == "assistant" {
+            merged.removeFirst()
+        }
+        return merged
     }
 
     static func completionURL(for baseURL: String, provider: AssistantProvider) -> URL? {

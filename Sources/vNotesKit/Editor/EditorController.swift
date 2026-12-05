@@ -19,6 +19,11 @@ public final class EditorController: ObservableObject {
     public var suppressFindFocusOnAppear = false
     /// True while the rendered Markdown preview is the find target.
     @Published public private(set) var isPreviewActive = false
+    /// The current selection in the source editor, or empty when there is none.
+    @Published public private(set) var selectedText = ""
+    /// The source range of the current selection. Used by the Assistant to
+    /// replace the selection later.
+    @Published public private(set) var selectedRange = NSRange(location: 0, length: 0)
     /// The table sheet to show, if any. The editor view owns the presentation.
     @Published public var tableEditorRequest: TableEditorRequest?
 
@@ -55,6 +60,7 @@ public final class EditorController: ObservableObject {
             self.textView = textView
             refreshMatchCount()
         }
+        updateSelection(from: textView)
         applyPendingMatchIfPossible()
         applyFocusIfPossible()
     }
@@ -64,6 +70,7 @@ public final class EditorController: ObservableObject {
     public func attachPreview(_ textView: NSTextView) {
         if previewTextView !== textView {
             previewTextView = textView
+            clearSelection()
             if !isPreviewActive {
                 isPreviewActive = true
             }
@@ -95,7 +102,34 @@ public final class EditorController: ObservableObject {
     public func detach(_ textView: NSTextView) {
         if self.textView === textView {
             self.textView = nil
+            clearSelection()
             refreshMatchCount()
+        }
+    }
+
+    // MARK: - Selection
+
+    /// Keeps the Assistant's context in sync with the source editor.
+    public func updateSelection(from textView: NSTextView) {
+        let range = textView.selectedRange()
+        let text = textView.string as NSString
+        let safe = NSIntersectionRange(range, NSRange(location: 0, length: text.length))
+        let selected = safe.length > 0 ? text.substring(with: safe) : ""
+
+        if selectedRange != safe {
+            selectedRange = safe
+        }
+        if selectedText != selected {
+            selectedText = selected
+        }
+    }
+
+    private func clearSelection() {
+        if selectedRange.length != 0 {
+            selectedRange = NSRange(location: 0, length: 0)
+        }
+        if !selectedText.isEmpty {
+            selectedText = ""
         }
     }
 

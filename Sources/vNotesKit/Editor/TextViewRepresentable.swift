@@ -287,11 +287,13 @@ public struct TextViewRepresentable: NSViewRepresentable {
                 parent.onChange()
             }
             styleMarkdown(in: textView)
+            parent.controller.updateSelection(from: textView)
             parent.controller.attach(textView)
         }
 
         public func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
+            parent.controller.updateSelection(from: textView)
             parent.controller.attach(textView)
         }
 

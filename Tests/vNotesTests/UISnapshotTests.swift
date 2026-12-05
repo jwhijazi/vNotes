@@ -649,6 +649,57 @@ final class UISnapshotTests: XCTestCase {
                         styleMask: [.titled, .closable])
     }
 
+    func testAssistantPanelLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantPanel-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.lmStudio.makeProvider()
+        provider.model = "llama3.2"
+        try providers.save(provider, apiKey: "")
+
+        let library = try makeLibrary()
+        library.store.assistant.setMessages([
+            AssistantChatMessage(role: .user,
+                                 text: "What should I do first?"),
+            AssistantChatMessage(role: .assistant,
+                                 text: "Start with **the weekly plan**:\n\n1. Ship the build.\n2. Write the release notes.\n3. Test the disk image.\n\n> Tag the release before pushing.")
+        ], for: library.primary.id)
+
+        let view = AssistantPanelView(store: library.store, providers: providers)
+            .frame(width: 360, height: 620)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 360, height: 640),
+                        named: "ui-assistant-panel",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testAssistantPanelEmptyLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantPanelEmpty-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.lmStudio.makeProvider()
+        provider.model = "llama3.2"
+        try providers.save(provider, apiKey: "")
+
+        let library = try makeLibrary()
+        let view = AssistantPanelView(store: library.store, providers: providers)
+            .frame(width: 360, height: 620)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 360, height: 640),
+                        named: "ui-assistant-panel-empty",
+                        styleMask: [.titled, .closable])
+    }
+
     func testProviderMarksLightAndDark() throws {
         let providers = AssistantProviderPreset.all.map { $0.makeProvider() }
 

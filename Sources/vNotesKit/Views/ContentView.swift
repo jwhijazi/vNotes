@@ -26,6 +26,7 @@ public struct ContentView: View {
     @State private var isDropTargeted = false
     @State private var hostWindow: NSWindow?
     @State private var isInspectorVisible: Bool
+    @State private var inspectorWasVisibleBeforeAssistant = true
 
     /// The store owns sidebar visibility so the menu item, the panel footer and
     /// the system sidebar toggle all stay in sync.
@@ -121,6 +122,24 @@ public struct ContentView: View {
                     .help(readAloudHelp)
                     .accessibilityLabel("Read Aloud")
                     .disabled(store.selectedDocument == nil)
+
+                    Button {
+                        store.isAssistantPanelVisible.toggle()
+                    } label: {
+                        Label {
+                            Text("Assistant")
+                        } icon: {
+                            Image(systemName: store.isAssistantPanelVisible
+                                  ? "bubble.left.and.bubble.right.fill"
+                                  : "bubble.left.and.bubble.right")
+                                .foregroundStyle(store.isAssistantPanelVisible
+                                                 ? Palette.accent
+                                                 : Color.primary)
+                        }
+                    }
+                    .controlSize(.small)
+                    .help("Show or hide the Assistant (Option-Command-A)")
+                    .accessibilityLabel("Assistant")
                 }
             }
         }
@@ -128,22 +147,29 @@ public struct ContentView: View {
         // transitions. They honor Reduce Motion automatically; no custom
         // panel animation is added here.
         .inspector(isPresented: $isInspectorVisible) {
-            NoteInspectorView()
-                .environmentObject(store)
-                .inspectorColumnWidth(min: 220, ideal: 280, max: 360)
-                .toolbar {
-                    if #available(macOS 26.0, *) {
-                        ToolbarSpacer(.flexible)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            isInspectorVisible.toggle()
-                        } label: {
-                            Label("Inspector", systemImage: "sidebar.trailing")
-                        }
-                        .help("Show or hide the inspector (Control-Command-I)")
-                    }
+            Group {
+                if store.isAssistantPanelVisible {
+                    AssistantPanelView(store: store)
+                        .inspectorColumnWidth(min: 300, ideal: 340, max: 520)
+                } else {
+                    NoteInspectorView()
+                        .environmentObject(store)
+                        .inspectorColumnWidth(min: 220, ideal: 280, max: 360)
                 }
+            }
+            .toolbar {
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.flexible)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        isInspectorVisible.toggle()
+                    } label: {
+                        Label("Inspector", systemImage: "sidebar.trailing")
+                    }
+                    .help("Show or hide the inspector (Control-Command-I)")
+                }
+            }
         }
         .onChange(of: store.searchQuery) { _, _ in
             if store.isSearching {
@@ -189,8 +215,23 @@ public struct ContentView: View {
             guard isLiveWindow else { return }
             registerOpenNote()
         }
+        .onChange(of: store.isAssistantPanelVisible) { _, visible in
+            guard isLiveWindow else { return }
+            if visible {
+                inspectorWasVisibleBeforeAssistant = isInspectorVisible
+                if !isInspectorVisible {
+                    isInspectorVisible = true
+                }
+            } else if !inspectorWasVisibleBeforeAssistant {
+                isInspectorVisible = false
+            }
+        }
         .onChange(of: isInspectorVisible) { _, visible in
             guard isLiveWindow else { return }
+            if !visible {
+                inspectorWasVisibleBeforeAssistant = false
+                store.isAssistantPanelVisible = false
+            }
             if prefs.inspectorVisible != visible {
                 prefs.inspectorVisible = visible
             }
@@ -204,6 +245,7 @@ public struct ContentView: View {
             guard isLiveWindow else { return }
             guard let window = note.object as? NSWindow, window === hostWindow else { return }
             store.saveAll()
+            store.assistant.cancelAll()
             OpenNotesRegistry.unregister(window: window)
         }
         .onAppear {
