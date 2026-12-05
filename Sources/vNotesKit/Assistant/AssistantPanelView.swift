@@ -95,7 +95,7 @@ struct AssistantPanelView: View {
 
     private var providerProblem: String? {
         guard let provider else {
-            return "Add a provider in Assistant Settings."
+            return "Add a provider to start."
         }
         if provider.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Choose a model in Assistant Settings."
@@ -254,22 +254,6 @@ struct AssistantPanelView: View {
                 .accessibilityLabel("New chat")
                 .disabled(document == nil || (messages.isEmpty && prompt.isEmpty))
             }
-
-            if let providerProblem {
-                HStack(spacing: 8) {
-                    Text(providerProblem)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-
-                    Spacer(minLength: 6)
-
-                    Button("Open Settings") {
-                        openAssistantSettings()
-                    }
-                    .controlSize(.mini)
-                }
-            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -313,6 +297,13 @@ struct AssistantPanelView: View {
                 title: "Open a note to ask about it",
                 message: "The Assistant answers questions about the note in the editor."
             )
+        } else if let providerProblem {
+            emptyState(
+                title: providerProblem,
+                message: "The Assistant uses the default provider from Settings.",
+                actionTitle: "Open Assistant Settings",
+                action: openAssistantSettings
+            )
         } else if messages.isEmpty {
             emptyState(
                 title: "Ask about this note",
@@ -330,17 +321,27 @@ struct AssistantPanelView: View {
         }
     }
 
-    private func emptyState(title: String, message: String) -> some View {
+    private func emptyState(title: String,
+                            message: String,
+                            actionTitle: String? = nil,
+                            action: (() -> Void)? = nil) -> some View {
         VStack(spacing: 10) {
             EmptyStateBadge(systemImage: "sparkles")
 
             Text(title)
                 .font(.callout.weight(.medium))
+                .multilineTextAlignment(.center)
 
             Text(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

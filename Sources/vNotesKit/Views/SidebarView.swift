@@ -105,9 +105,9 @@ struct SidebarView: View {
             settingsRow
         }
         .toolbar {
-            // Both creation actions stay in one group over the library column,
-            // so the toolbar keeps three groups in total and macOS 26 gives the
-            // pair a single glass capsule. Each action also lives in the File
+            // The creation actions stay in one group over the library column,
+            // so the toolbar keeps three groups in total and macOS 26 gives
+            // them a single glass capsule. Each action also lives in the File
             // menu with a shortcut and in the sidebar context menu.
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -123,6 +123,13 @@ struct SidebarView: View {
                     Label("New Folder…", systemImage: "folder.badge.plus")
                 }
                 .help("Create a folder (Shift-Command-N)")
+
+                Button {
+                    store.beginAssistantNote()
+                } label: {
+                    Label("New Note with Assistant", systemImage: "sparkles")
+                }
+                .help("Create a note with the Assistant (Option-Command-N)")
             }
         }
         .onDeleteCommand {
@@ -131,6 +138,7 @@ struct SidebarView: View {
         }
         .contextMenu {
             Button("New Note") { store.newNote() }
+            Button("New Note with Assistant…") { store.beginAssistantNote() }
             Button("New Folder…") { store.namingRequest = .newFolder }
         }
         .sheet(isPresented: Binding(
@@ -455,6 +463,8 @@ struct SidebarView: View {
             VStack(spacing: 8) {
                 Button("New Note") { createNoteInCurrentFilter() }
                     .buttonStyle(.borderedProminent)
+                Button("New Note with Assistant…") { store.beginAssistantNote() }
+                    .buttonStyle(.link)
                 if !isLibraryEmpty && (store.selectedFolder != nil || store.selectedTag != nil) {
                     Button("Show All Notes") { selectFolder(nil) }
                         .buttonStyle(.link)

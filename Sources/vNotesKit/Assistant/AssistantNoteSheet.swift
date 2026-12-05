@@ -79,7 +79,7 @@ struct AssistantNoteSheet: View {
 
     private var providerProblem: String? {
         guard let provider else {
-            return "Add a provider in Assistant Settings."
+            return "Add a provider to start."
         }
         if provider.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Choose a model in Assistant Settings."
@@ -175,7 +175,7 @@ struct AssistantNoteSheet: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
-                        Button("Open Settings") {
+                        Button("Open Assistant Settings") {
                             openAssistantSettings()
                         }
                         .controlSize(.mini)
@@ -189,7 +189,7 @@ struct AssistantNoteSheet: View {
 
                     Spacer()
 
-                    Button("Set Up…") {
+                    Button("Open Assistant Settings") {
                         openAssistantSettings()
                     }
                     .controlSize(.small)

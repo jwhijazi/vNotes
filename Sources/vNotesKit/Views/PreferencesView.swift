@@ -407,6 +407,13 @@ public struct PreferencesView: View {
                 shortcutRow("Previous Tab", "⌃⇧⇥")
             }
 
+            Section("Assistant Selection") {
+                shortcutRow("Ask Assistant", "Right-click")
+                shortcutRow("Explain", "Right-click")
+                shortcutRow("Summarize", "Right-click")
+                shortcutRow("Improve Writing", "Right-click")
+            }
+
             Section("App") {
                 shortcutRow("Settings", "⌘,")
             }

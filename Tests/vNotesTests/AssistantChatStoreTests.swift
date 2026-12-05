@@ -79,7 +79,7 @@ final class AssistantChatStoreTests: XCTestCase {
                                  title: "Notes",
                                  context: context(for: "A note"),
                                  prompt: "Question?"))
-        XCTAssertEqual(chat.error(for: id), "Add a provider in Assistant Settings.")
+        XCTAssertEqual(chat.error(for: id), "Add a provider to start.")
         XCTAssertTrue(chat.messages(for: id).isEmpty)
     }
 

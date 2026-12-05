@@ -127,7 +127,8 @@ final class AssistantProviderClientTests: XCTestCase {
             XCTFail("Expected a server error")
         } catch {
             XCTAssertEqual(error as? AssistantProviderError, .server(503))
-            XCTAssertTrue(error.localizedDescription.contains("503"))
+            XCTAssertFalse(error.localizedDescription.contains("503"))
+            XCTAssertTrue(error.localizedDescription.contains("had a problem"))
         }
     }
 
@@ -141,8 +142,34 @@ final class AssistantProviderClientTests: XCTestCase {
                                              apiKey: nil)
             XCTFail("Expected a connection error")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("localhost:11434"))
-            XCTAssertTrue(error.localizedDescription.contains("Is it running?"))
+            let message = error.localizedDescription
+            XCTAssertTrue(message.contains("Ollama"))
+            XCTAssertTrue(message.contains("localhost:11434"))
+            XCTAssertTrue(message.contains("Is it running?"))
+        }
+    }
+
+    func testOfflineMessageNamesBothKindsOfProvider() async {
+        let client = AssistantProviderClient { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+
+        do {
+            _ = try await client.fetchModels(for: AssistantProviderPreset.openAI.makeProvider(),
+                                             apiKey: "key")
+            XCTFail("Expected an offline error")
+        } catch {
+            let message = error.localizedDescription
+            XCTAssertTrue(message.contains("offline"))
+            XCTAssertTrue(message.contains("Cloud providers"))
+            XCTAssertTrue(message.contains("local providers still work"))
+        }
+    }
+
+    func testCompletionNotFoundNamesTheModel() {
+        XCTAssertThrowsError(try AssistantProviderClient.checkCompletion(status: 404)) { error in
+            XCTAssertEqual(error as? AssistantProviderError, .modelUnavailable)
+            XCTAssertTrue(error.localizedDescription.contains("model isn't available"))
         }
     }
 

@@ -12,6 +12,7 @@ enum AssistantProviderError: LocalizedError, Equatable, Sendable {
     case network(String)
     case invalidResponse
     case missingModel
+    case modelUnavailable
     case emptyResponse
 
     var errorDescription: String? {
@@ -26,14 +27,16 @@ enum AssistantProviderError: LocalizedError, Equatable, Sendable {
             return "The provider didn't return a model list. Enter a model name by hand."
         case .rateLimited:
             return "The provider is rate limiting. Try again in a moment."
-        case .server(let code):
-            return "The provider had a problem (HTTP \(code)). Try again."
+        case .server:
+            return "The provider had a problem. Try again in a moment."
         case .network(let message):
             return message
         case .invalidResponse:
             return "The provider returned an unexpected response."
         case .missingModel:
             return "Choose a model in Assistant Settings."
+        case .modelUnavailable:
+            return "That model isn't available. Pick another in Assistant Settings."
         case .emptyResponse:
             return "The provider returned an empty answer. Try again."
         }
@@ -94,7 +97,7 @@ struct AssistantProviderClient: Sendable {
             throw error
         } catch let error as URLError {
             throw AssistantProviderError.network(Self.message(for: error,
-                                                             host: provider.host))
+                                                             provider: provider))
         } catch {
             throw AssistantProviderError.network(error.localizedDescription)
         }
@@ -147,13 +150,26 @@ struct AssistantProviderClient: Sendable {
         }
     }
 
-    static func message(for error: URLError, host: String?) -> String {
+    /// Completion requests reach a different endpoint than the model list, so a
+    /// 404 here means the chosen model is missing, not that the provider has no
+    /// model list.
+    static func checkCompletion(status: Int) throws {
+        if status == 404 {
+            throw AssistantProviderError.modelUnavailable
+        }
+        try check(status: status)
+    }
+
+    static func message(for error: URLError, provider: AssistantProvider) -> String {
+        let name = provider.trimmedName.isEmpty ? "the provider" : provider.trimmedName
         switch error.code {
         case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost:
-            let target = host ?? "the provider"
-            return "Can't reach \(target). Is it running?"
+            if provider.kind == .local {
+                return "Can't reach \(name) at \(provider.host). Is it running?"
+            }
+            return "Can't reach \(name). Check your connection and try again."
         case .notConnectedToInternet:
-            return "You're offline. Local providers still work."
+            return "You're offline. Cloud providers need a connection; local providers still work."
         case .timedOut:
             return "The provider took too long to answer."
         default:

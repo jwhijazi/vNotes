@@ -517,7 +517,7 @@ final class UISnapshotTests: XCTestCase {
         let view = AssistantProviderEditor(
             store: store,
             provider: nil,
-            initialStatus: .failure("Can't reach localhost:11434. Is it running?")
+            initialStatus: .failure("Can't reach Ollama at localhost:11434. Is it running?")
         )
         .themed()
 
@@ -697,6 +697,46 @@ final class UISnapshotTests: XCTestCase {
         try captureBoth(view,
                         size: NSSize(width: 360, height: 640),
                         named: "ui-assistant-panel-empty",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testAssistantPanelWithoutProviderLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantPanelSetup-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        let library = try makeLibrary()
+        let view = AssistantPanelView(store: library.store, providers: providers)
+            .frame(width: 360, height: 620)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 360, height: 640),
+                        named: "ui-assistant-panel-setup",
+                        styleMask: [.titled, .closable])
+    }
+
+    func testAssistantPanelWithoutNoteLightAndDark() throws {
+        let suite = "vNotesSnapshotsAssistantPanelNoNote-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let providers = AssistantProviderStore(defaults: defaults,
+                                               secrets: SnapshotSecretStore())
+        var provider = AssistantProviderPreset.lmStudio.makeProvider()
+        provider.model = "llama3.2"
+        try providers.save(provider, apiKey: "")
+
+        let store = makeStore()
+        let view = AssistantPanelView(store: store, providers: providers)
+            .frame(width: 360, height: 620)
+            .themed()
+
+        try captureBoth(view,
+                        size: NSSize(width: 360, height: 640),
+                        named: "ui-assistant-panel-no-note",
                         styleMask: [.titled, .closable])
     }
 

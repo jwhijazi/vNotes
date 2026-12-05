@@ -28,7 +28,7 @@ struct AssistantCompletionClient: Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw AssistantProviderError.invalidResponse
         }
-        try AssistantProviderClient.check(status: http.statusCode)
+        try AssistantProviderClient.checkCompletion(status: http.statusCode)
 
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -81,7 +81,7 @@ struct AssistantCompletionClient: Sendable {
                     continuation.finish(throwing: CancellationError())
                 } catch let error as URLError {
                     continuation.finish(throwing: AssistantProviderError.network(
-                        AssistantProviderClient.message(for: error, host: provider.host)
+                        AssistantProviderClient.message(for: error, provider: provider)
                     ))
                 } catch {
                     continuation.finish(throwing: error)

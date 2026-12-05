@@ -63,7 +63,7 @@ final class AssistantChatStore: ObservableObject {
         guard task == nil else { return false }
 
         guard let provider = providers.defaultProvider else {
-            errorsByDocument[documentID] = "Add a provider in Assistant Settings."
+            errorsByDocument[documentID] = "Add a provider to start."
             return false
         }
         guard !provider.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
