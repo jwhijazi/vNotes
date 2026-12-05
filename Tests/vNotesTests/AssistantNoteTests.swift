@@ -75,6 +75,7 @@ final class AssistantNoteTests: XCTestCase {
     func testBeginningAnAssistantNotePresentsTheSheet() {
         let store = makeStore()
         store.beginAssistantNote()
-        XCTAssertTrue(store.isAssistantNoteSheetPresented)
+        XCTAssertNotNil(store.assistantNoteRequest)
+        XCTAssertNil(store.assistantNoteRequest?.draft)
     }
 }

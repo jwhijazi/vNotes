@@ -20,6 +20,9 @@ struct AssistantPanelView: View {
     @State private var prompt = ""
     @State private var contextMode: AssistantContextMode = .selection
     @State private var previewController = EditorController()
+    @State private var actionMessage: String?
+    @State private var actionMessageTask: Task<Void, Never>?
+    @State private var handledSelectionRequestID: UUID?
     @FocusState private var composerFocused: Bool
 
     init(store: NoteStore, providers: AssistantProviderStore = .shared) {
@@ -39,13 +42,23 @@ struct AssistantPanelView: View {
             }
 
             conversation
+
+            if let answer = latestAnswer {
+                Divider()
+                answerActions(answer)
+            }
+
             Divider()
             composer
         }
         .onAppear {
+            handleSelectionRequest(store.editor.assistantSelectionRequest)
             if canType {
                 composerFocused = true
             }
+        }
+        .onChange(of: store.editor.assistantSelectionRequest) { _, request in
+            handleSelectionRequest(request)
         }
         .onChange(of: store.selectedDocument?.id) { oldID, newID in
             if let oldID, oldID != newID {
@@ -55,6 +68,11 @@ struct AssistantPanelView: View {
             }
             prompt = ""
             contextMode = .selection
+            actionMessage = nil
+            actionMessageTask?.cancel()
+        }
+        .onDisappear {
+            actionMessageTask?.cancel()
         }
     }
 
@@ -123,6 +141,25 @@ struct AssistantPanelView: View {
         canType
             && !isStreaming
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var latestAnswer: String? {
+        guard !isStreaming,
+              let last = messages.last,
+              last.role == .assistant else {
+            return nil
+        }
+        let text = last.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    private var canEditNote: Bool {
+        document != nil && !store.isPreviewEnabled && store.editor.canEdit
+    }
+
+    private var canReplaceSelection: Bool {
+        canEditNote
+            && !store.editor.selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var currentError: String? {
@@ -309,6 +346,38 @@ struct AssistantPanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func answerActions(_ answer: String) -> some View {
+        HStack(spacing: 6) {
+            Button("Copy") {
+                copyAnswer(answer)
+            }
+            .help("Copy this answer")
+
+            Button("Insert") {
+                insertAnswer(answer)
+            }
+            .help("Insert this answer at the caret")
+            .disabled(!canEditNote)
+
+            Button("Replace") {
+                replaceAnswer(answer)
+            }
+            .help("Replace the selection with this answer")
+            .disabled(!canReplaceSelection)
+
+            Spacer(minLength: 4)
+
+            Button("Create Note") {
+                createNote(from: answer)
+            }
+            .help("Create a note from this answer")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
     // MARK: - Composer
 
     private var composer: some View {
@@ -339,15 +408,20 @@ struct AssistantPanelView: View {
                     Text("Answering…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if let currentStatus {
-                    Text(currentStatus)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 } else if let currentError {
                     Text(currentError)
                         .font(.caption)
                         .foregroundStyle(.red)
+                        .lineLimit(2)
+                } else if let actionMessage {
+                    Text(actionMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else if let currentStatus {
+                    Text(currentStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
 
@@ -378,6 +452,9 @@ struct AssistantPanelView: View {
         guard let documentID, canSend else { return }
         let title = document?.displayTitle ?? "Untitled"
 
+        actionMessage = nil
+        actionMessageTask?.cancel()
+
         if chat.send(documentID: documentID,
                      title: title,
                      context: context,
@@ -391,7 +468,83 @@ struct AssistantPanelView: View {
         guard let documentID else { return }
         chat.clear(documentID)
         prompt = ""
+        actionMessage = nil
+        actionMessageTask?.cancel()
         composerFocused = canType
+    }
+
+    private func handleSelectionRequest(_ request: AssistantSelectionRequest?) {
+        guard let request, request.id != handledSelectionRequestID else { return }
+        handledSelectionRequestID = request.id
+        store.editor.assistantSelectionRequest = nil
+        contextMode = .selection
+        actionMessage = nil
+        actionMessageTask?.cancel()
+
+        switch request.action {
+        case .ask:
+            prompt = ""
+            composerFocused = true
+        case .explain:
+            sendPreset("Explain this selection in plain language.")
+        case .summarize:
+            sendPreset("Summarize this selection in a few sentences.")
+        case .improve:
+            sendPreset("Improve the writing of this selection. Return only the improved text in Markdown.")
+        }
+    }
+
+    private func sendPreset(_ text: String) {
+        prompt = text
+        send()
+    }
+
+    private func copyAnswer(_ answer: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(answer, forType: .string)
+        showActionMessage("Copied.")
+    }
+
+    private func insertAnswer(_ answer: String) {
+        if store.editor.insertAssistantAnswer(answer) {
+            showActionMessage("Inserted.")
+        } else {
+            showActionMessage("Couldn't insert here.")
+        }
+    }
+
+    private func replaceAnswer(_ answer: String) {
+        if store.editor.replaceSelection(withAssistantAnswer: answer) {
+            showActionMessage("Replaced.")
+        } else {
+            showActionMessage("Select some text first.")
+        }
+    }
+
+    private func createNote(from answer: String) {
+        let noteTitle = document?.displayTitle ?? "Assistant Answer"
+        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstLine = text.components(separatedBy: "\n").first?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+
+        let draft: GeneratedNote
+        if firstLine.hasPrefix("# ") {
+            draft = GeneratedNote.parse(text, fallbackTitle: noteTitle)
+        } else {
+            draft = GeneratedNote(title: "\(noteTitle) — Assistant", body: text)
+        }
+        store.assistantNoteRequest = AssistantNoteRequest(draft: draft)
+    }
+
+    private func showActionMessage(_ message: String) {
+        actionMessage = message
+        actionMessageTask?.cancel()
+        actionMessageTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            actionMessage = nil
+        }
     }
 
     private func openAssistantSettings() {

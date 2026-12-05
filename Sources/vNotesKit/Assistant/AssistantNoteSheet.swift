@@ -1,6 +1,13 @@
 import AppKit
 import SwiftUI
 
+/// One request to show the note-draft sheet. A nil draft starts the Generate
+/// flow; a draft opens a prefilled note from an Assistant answer.
+struct AssistantNoteRequest: Identifiable {
+    let id = UUID()
+    let draft: GeneratedNote?
+}
+
 enum AssistantNotePhase: Equatable {
     case idle
     case generating

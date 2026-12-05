@@ -63,6 +63,9 @@ public struct TextViewRepresentable: NSViewRepresentable {
         textView.onTableAction = { [weak coordinator = context.coordinator] action, index in
             coordinator?.handleTableAction(action, at: index)
         }
+        textView.onAssistantAction = { [weak coordinator = context.coordinator] action in
+            coordinator?.handleAssistantAction(action)
+        }
         textView.identifier = NSUserInterfaceItemIdentifier(documentID.uuidString)
         textView.isRichText = false
         textView.importsGraphics = false
@@ -231,6 +234,10 @@ public struct TextViewRepresentable: NSViewRepresentable {
             case .edit:
                 parent.controller.beginTableEditing(at: index)
             }
+        }
+
+        func handleAssistantAction(_ action: AssistantSelectionAction) {
+            parent.controller.beginAssistantSelection(action)
         }
 
         func styleMarkdown(in textView: NSTextView, force: Bool = false) {

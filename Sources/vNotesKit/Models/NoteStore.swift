@@ -38,8 +38,9 @@ public final class NoteStore: ObservableObject {
     @Published public var historyDocument: NoteDocument?
     /// One naming prompt per window, presented by `ContentView`.
     @Published public var namingRequest: NamingRequest?
-    /// The generated-note sheet, presented by `ContentView`.
-    @Published public var isAssistantNoteSheetPresented = false
+    /// The generated-note sheet, presented by `ContentView`. A prefilled draft
+    /// starts the Create Note from Answer flow.
+    @Published var assistantNoteRequest: AssistantNoteRequest?
     @Published public var isOrganizePanelVisible = true
     @Published public private(set) var recentNoteURLs: [URL] = []
 
@@ -186,7 +187,7 @@ public final class NoteStore: ObservableObject {
     /// Opens the generated-note sheet. Like New Note, it does not need an
     /// existing note.
     public func beginAssistantNote() {
-        isAssistantNoteSheetPresented = true
+        assistantNoteRequest = AssistantNoteRequest(draft: nil)
     }
 
     /// Creates a note from a generated draft. The title becomes both the file

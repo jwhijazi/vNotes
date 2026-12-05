@@ -26,6 +26,9 @@ public final class EditorController: ObservableObject {
     @Published public private(set) var selectedRange = NSRange(location: 0, length: 0)
     /// The table sheet to show, if any. The editor view owns the presentation.
     @Published public var tableEditorRequest: TableEditorRequest?
+    /// A selection action from the editor context menu. `ContentView` opens
+    /// the Assistant and the panel consumes the request.
+    @Published var assistantSelectionRequest: AssistantSelectionRequest?
 
     private weak var textView: NSTextView?
     private weak var previewTextView: NSTextView?
@@ -131,6 +134,61 @@ public final class EditorController: ObservableObject {
         if !selectedText.isEmpty {
             selectedText = ""
         }
+    }
+
+    // MARK: - Assistant edits
+
+    /// True when a source editor is attached. The Assistant uses this to
+    /// disable Insert and Replace while Markdown preview is showing.
+    var canEdit: Bool {
+        textView != nil
+    }
+
+    func beginAssistantSelection(_ action: AssistantSelectionAction) {
+        guard !selectedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        assistantSelectionRequest = AssistantSelectionRequest(action: action)
+    }
+
+    /// Inserts an answer at the caret as one undoable edit. Blank lines are
+    /// added only when needed so the answer does not run into the note text.
+    @discardableResult
+    func insertAssistantAnswer(_ text: String) -> Bool {
+        guard let textView, textView.isEditable else { return false }
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { return false }
+
+        let caret = textView.selectedRange().location
+        let source = textView.string as NSString
+        let before = caret > 0
+            ? source.substring(with: NSRange(location: caret - 1, length: 1))
+            : ""
+        let after = caret < source.length
+            ? source.substring(with: NSRange(location: caret, length: 1))
+            : ""
+        let prefix = (before.isEmpty || before == "\n") ? "" : "\n\n"
+        let suffix = (after.isEmpty || after == "\n") ? "\n" : "\n\n"
+        let insertion = prefix + answer + suffix
+
+        textView.insertText(insertion,
+                            replacementRange: NSRange(location: caret, length: 0))
+        textView.undoManager?.setActionName("Insert Assistant Answer")
+        textView.window?.makeFirstResponder(textView)
+        return true
+    }
+
+    /// Replaces the current selection with an answer as one undoable edit.
+    @discardableResult
+    func replaceSelection(withAssistantAnswer text: String) -> Bool {
+        guard let textView, textView.isEditable else { return false }
+        let selection = textView.selectedRange()
+        guard selection.length > 0 else { return false }
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { return false }
+
+        textView.insertText(answer, replacementRange: selection)
+        textView.undoManager?.setActionName("Replace Selection with Assistant Answer")
+        textView.window?.makeFirstResponder(textView)
+        return true
     }
 
     // MARK: - Caret

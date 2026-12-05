@@ -147,16 +147,20 @@ public struct ContentView: View {
         // transitions. They honor Reduce Motion automatically; no custom
         // panel animation is added here.
         .inspector(isPresented: $isInspectorVisible) {
-            Group {
+            VStack(spacing: 0) {
                 if store.isAssistantPanelVisible {
                     AssistantPanelView(store: store)
-                        .inspectorColumnWidth(min: 300, ideal: 340, max: 520)
                 } else {
                     NoteInspectorView()
                         .environmentObject(store)
-                        .inspectorColumnWidth(min: 220, ideal: 280, max: 360)
                 }
             }
+            .inspectorColumnWidth(
+                min: store.isAssistantPanelVisible ? 300 : 220,
+                ideal: store.isAssistantPanelVisible ? 340 : 280,
+                max: store.isAssistantPanelVisible ? 520 : 360
+            )
+            .padding(.leading, -4)
             .toolbar {
                 if #available(macOS 26.0, *) {
                     ToolbarSpacer(.flexible)
@@ -215,6 +219,11 @@ public struct ContentView: View {
             guard isLiveWindow else { return }
             registerOpenNote()
         }
+        .onChange(of: store.editor.assistantSelectionRequest) { _, request in
+            if request != nil {
+                store.isAssistantPanelVisible = true
+            }
+        }
         .onChange(of: store.isAssistantPanelVisible) { _, visible in
             guard isLiveWindow else { return }
             if visible {
@@ -263,8 +272,8 @@ public struct ContentView: View {
                 store.namingRequest = nil
             }
         }
-        .sheet(isPresented: $store.isAssistantNoteSheetPresented) {
-            AssistantNoteSheet(store: store)
+        .sheet(item: $store.assistantNoteRequest) { request in
+            AssistantNoteSheet(store: store, draft: request.draft)
         }
         .alert("Error", isPresented: Binding(
             get: { store.errorMessage != nil },

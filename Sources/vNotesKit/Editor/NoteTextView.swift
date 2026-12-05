@@ -21,8 +21,11 @@ final class NoteTextView: NSTextView {
 
     /// Right-click table commands, routed through the editor coordinator.
     var onTableAction: ((NoteTableAction, Int) -> Void)?
+    /// Right-click Assistant commands for a selection.
+    var onAssistantAction: ((AssistantSelectionAction) -> Void)?
     private var tableMenuIndex = 0
     private let tableMenuItemKey = "vNotes.tableMenuItem"
+    private let assistantMenuItemKey = "vNotes.assistantMenuItem"
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
@@ -38,6 +41,30 @@ final class NoteTextView: NSTextView {
         guard isEditable else { return super.menu(for: event) }
 
         let menu = super.menu(for: event) ?? NSMenu()
+
+        menu.items
+            .filter { $0.representedObject as? String == assistantMenuItemKey }
+            .forEach { menu.removeItem($0) }
+
+        if selectedRange().length > 0 {
+            if !menu.items.isEmpty {
+                menu.addItem(.separator())
+            }
+
+            let assistant = NSMenuItem(title: "Assistant", action: nil, keyEquivalent: "")
+            assistant.representedObject = assistantMenuItemKey
+            assistant.image = NSImage(systemSymbolName: "sparkles",
+                                      accessibilityDescription: nil)
+
+            let submenu = NSMenu()
+            submenu.addItem(assistantItem("Ask Assistant", action: .ask))
+            submenu.addItem(assistantItem("Explain", action: .explain))
+            submenu.addItem(assistantItem("Summarize", action: .summarize))
+            submenu.addItem(assistantItem("Improve Writing", action: .improve))
+            assistant.submenu = submenu
+            menu.addItem(assistant)
+        }
+
         let point = convert(event.locationInWindow, from: nil)
         let index = characterIndexForInsertion(at: point)
         tableMenuIndex = index
@@ -74,5 +101,21 @@ final class NoteTextView: NSTextView {
 
     @objc private func editTableFromMenu() {
         onTableAction?(.edit, tableMenuIndex)
+    }
+
+    private func assistantItem(_ title: String,
+                               action: AssistantSelectionAction) -> NSMenuItem {
+        let item = NSMenuItem(title: title,
+                              action: #selector(assistantActionFromMenu(_:)),
+                              keyEquivalent: "")
+        item.target = self
+        item.representedObject = action.rawValue
+        return item
+    }
+
+    @objc private func assistantActionFromMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let action = AssistantSelectionAction(rawValue: raw) else { return }
+        onAssistantAction?(action)
     }
 }
