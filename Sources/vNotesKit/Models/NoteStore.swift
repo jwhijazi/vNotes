@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import UniformTypeIdentifiers
 
 /// The app's central store: open notes, autosave, snapshots, global search.
 @MainActor
@@ -452,14 +453,23 @@ public final class NoteStore: ObservableObject {
         panel.message = "Choose where to save this note."
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        let oldURL = document.fileURL
+        var contentToWrite = document.content
+        if let oldURL {
+            let renames = AttachmentStore.copyAssets(fromNoteAt: oldURL, toNoteAt: url)
+            contentToWrite = AttachmentStore.rewritingLinks(in: document.content,
+                                                            fromNoteAt: oldURL,
+                                                            toNoteAt: url,
+                                                            renamedFiles: renames)
+        }
         if let existing = try? String(contentsOf: url, encoding: .utf8),
-           existing != document.content,
+           existing != contentToWrite,
            !existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             SnapshotStore.record(text: existing, for: document.id, in: library.historyURL, minInterval: prefs.snapshotInterval)
         }
         do {
-            let oldURL = document.fileURL
-            try document.content.write(to: url, atomically: true, encoding: .utf8)
+            try contentToWrite.write(to: url, atomically: true, encoding: .utf8)
+            document.content = contentToWrite
             document.fileURL = url
             document.isDirty = false
             document.lastSavedAt = Date()
@@ -482,7 +492,10 @@ public final class NoteStore: ObservableObject {
 
     /// Exports the current contents of an open note, including unsaved edits.
     public func export(_ document: NoteDocument, as format: ExportFormat) {
-        export(content: document.content, title: document.displayTitle, as: format)
+        export(content: document.content,
+               title: document.displayTitle,
+               as: format,
+               assetBaseURL: document.fileURL?.deletingLastPathComponent())
     }
 
     /// Exports a note from disk, or from its open tab when it has unsaved edits.
@@ -492,10 +505,16 @@ public final class NoteStore: ObservableObject {
         let title = openDocument?.displayTitle
             ?? NoteTitle.title(in: content,
                                fallback: url.deletingPathExtension().lastPathComponent)
-        export(content: content, title: title, as: format)
+        export(content: content,
+               title: title,
+               as: format,
+               assetBaseURL: url.deletingLastPathComponent())
     }
 
-    private func export(content: String, title: String, as format: ExportFormat) {
+    private func export(content: String,
+                        title: String,
+                        as format: ExportFormat,
+                        assetBaseURL: URL?) {
         guard let url = NoteExporter.chooseDestination(title: title, format: format) else {
             return
         }
@@ -504,7 +523,8 @@ public final class NoteStore: ObservableObject {
                                    title: title,
                                    format: format,
                                    to: url,
-                                   style: .current)
+                                   style: .current,
+                                   assetBaseURL: assetBaseURL)
             statusMessage = "Exported \(format.displayName) to \(url.lastPathComponent)"
         } catch {
             errorMessage = "Could not export: \(error.localizedDescription)"
@@ -541,10 +561,10 @@ public final class NoteStore: ObservableObject {
             let title = document(for: url)?.displayTitle
                 ?? url.deletingPathExtension().lastPathComponent
             alert.messageText = "Delete “\(title)”?"
-            alert.informativeText = "The file will be moved to the Trash."
+            alert.informativeText = "The note and its pictures will be moved to the Trash."
         } else {
             alert.messageText = "Delete \(notes.count) notes?"
-            alert.informativeText = "The files will be moved to the Trash."
+            alert.informativeText = "The notes and their pictures will be moved to the Trash."
         }
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
@@ -555,6 +575,10 @@ public final class NoteStore: ObservableObject {
         for url in notes {
             do {
                 MetadataStore.remove(for: url)
+                let assets = AttachmentStore.assetsDirectory(forNoteAt: url)
+                if FileManager.default.fileExists(atPath: assets.path) {
+                    try? FileManager.default.trashItem(at: assets, resultingItemURL: nil)
+                }
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
                 if let document = document(for: url) {
                     // Never let a close during deletion write the note back.
@@ -589,6 +613,73 @@ public final class NoteStore: ObservableObject {
         }
         autosaveTasks[document.id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + prefs.autosaveDelay, execute: work)
+    }
+
+    /// Copies a chosen picture into the note's hidden assets folder and
+    /// inserts one Markdown line at the caret.
+    public func insertImage(for document: NoteDocument) {
+        guard document === currentDocument else { return }
+        guard document.fileURL != nil else {
+            statusMessage = "Save the note before adding an image"
+            return
+        }
+
+        let panel = NSOpenPanel()
+        panel.title = "Insert Image"
+        panel.prompt = "Insert"
+        panel.message = "Choose an image to add to this note."
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+
+        insertImages([.file(sourceURL)], in: document)
+    }
+
+    /// Stores pictures from the clipboard or a drag, then inserts them as
+    /// Markdown. Returns true when at least one picture was added.
+    @discardableResult
+    public func insertImages(_ inputs: [NoteImageInput],
+                             in document: NoteDocument,
+                             at index: Int? = nil) -> Bool {
+        guard document === currentDocument else { return false }
+        guard let noteURL = document.fileURL else {
+            statusMessage = "Save the note before adding an image"
+            return false
+        }
+
+        var inserted = 0
+        for input in inputs {
+            do {
+                let asset: NoteAsset
+                let alt: String
+                switch input {
+                case .file(let url):
+                    asset = try AttachmentStore.storeImage(at: url, forNoteAt: noteURL)
+                    alt = url.deletingPathExtension().lastPathComponent
+                case .data(let data, let ext):
+                    asset = try AttachmentStore.storeImage(data: data,
+                                                           fileExtension: ext,
+                                                           forNoteAt: noteURL)
+                    alt = "Pasted image"
+                }
+                // The first picture goes where it was dropped. Later ones
+                // follow at the caret, after the previous line.
+                let location = inserted == 0 ? index : nil
+                if editor.insertImageMarkdown(alt: alt,
+                                              path: asset.relativePath,
+                                              at: location) {
+                    inserted += 1
+                }
+            } catch {
+                errorMessage = "Could not add the image: \(error.localizedDescription)"
+            }
+        }
+
+        guard inserted > 0 else { return false }
+        statusMessage = inserted == 1 ? "Image added" : "Added \(inserted) images"
+        return true
     }
 
     // MARK: - Search
@@ -830,7 +921,13 @@ public final class NoteStore: ObservableObject {
             document.fileURL = destination
             // The note keeps the name the user asked for, even if the file had
             // to receive a numeric suffix to avoid overwriting another note.
-            let updatedContent = NoteTitle.replacingTitle(in: document.content, with: clean)
+            let renames = AttachmentStore.carryAssets(fromNoteAt: source,
+                                                      toNoteAt: destination)
+            let titled = NoteTitle.replacingTitle(in: document.content, with: clean)
+            let updatedContent = AttachmentStore.rewritingLinks(in: titled,
+                                                                fromNoteAt: source,
+                                                                toNoteAt: destination,
+                                                                renamedFiles: renames)
             let contentChanged = updatedContent != document.content
             document.content = updatedContent
             if contentChanged || document.isDirty {
@@ -869,7 +966,13 @@ public final class NoteStore: ObservableObject {
         do {
             let destination = try library.renameNote(url, to: clean)
             prefs.moveScrollPosition(from: url, to: destination)
-            let updatedText = NoteTitle.replacingTitle(in: text, with: clean)
+            let renames = AttachmentStore.carryAssets(fromNoteAt: url,
+                                                      toNoteAt: destination)
+            let titled = NoteTitle.replacingTitle(in: text, with: clean)
+            let updatedText = AttachmentStore.rewritingLinks(in: titled,
+                                                             fromNoteAt: url,
+                                                             toNoteAt: destination,
+                                                             renamedFiles: renames)
             if updatedText != text {
                 try updatedText.write(to: destination, atomically: true, encoding: .utf8)
             }

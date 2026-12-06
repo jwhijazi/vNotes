@@ -103,6 +103,40 @@ final class RenameAndMoveTests: XCTestCase {
                        "# Something else\n\nbody text")
     }
 
+    func testRenamingANoteCarriesAssetsAndRewritesLinks() throws {
+        let store = makeStore()
+        let document = try savedNote(in: store, content: "body")
+        let asset = try addImage(to: document, in: store)
+
+        store.rename(document, to: "Renamed")
+
+        let renamed = try XCTUnwrap(document.fileURL)
+        let newAsset = AttachmentStore.assetsDirectory(forNoteAt: renamed)
+            .appendingPathComponent("pic.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newAsset.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: asset.url.path))
+        XCTAssertTrue(document.content.contains("](.Renamed.assets/pic.png)"))
+        XCTAssertEqual(store.library.readText(at: renamed), document.content)
+    }
+
+    func testRenamingAnUnopenedNoteCarriesAssets() throws {
+        let store = makeStore()
+        let document = try savedNote(in: store, content: "body")
+        _ = try addImage(to: document, in: store)
+        let oldURL = try XCTUnwrap(document.fileURL)
+        store.close(id: document.id)
+
+        store.renameNote(at: oldURL, to: "Closed")
+
+        let destination = oldURL.deletingLastPathComponent()
+            .appendingPathComponent("Closed.md")
+        let asset = AttachmentStore.assetsDirectory(forNoteAt: destination)
+            .appendingPathComponent("pic.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: asset.path))
+        XCTAssertTrue(store.library.readText(at: destination)
+            .contains("](.Closed.assets/pic.png)"))
+    }
+
     // MARK: - Move (what a drag onto a folder does)
 
     func testMovingANoteBetweenFolders() throws {
@@ -143,15 +177,6 @@ final class RenameAndMoveTests: XCTestCase {
         XCTAssertEqual(MetadataStore.read(for: moved).tags, ["keep"])
     }
 
-    func testDocumentLookupByURL() throws {
-        let store = makeStore()
-        let document = try savedNote(in: store, content: "body")
-        let url = try XCTUnwrap(document.fileURL)
-
-        XCTAssertEqual(store.document(for: url)?.id, document.id)
-        XCTAssertNil(store.document(for: root.appendingPathComponent("nope.md")))
-    }
-
     func testMovingOntoAnExistingNameKeepsBothNotes() throws {
         let store = makeStore()
         let work = try XCTUnwrap(store.createFolder(named: "Work"))
@@ -163,5 +188,65 @@ final class RenameAndMoveTests: XCTestCase {
 
         XCTAssertEqual(store.notes(in: work.url).count, 2)
         XCTAssertNotEqual(first.fileURL, second.fileURL)
+    }
+
+    func testDocumentLookupByURL() throws {
+        let store = makeStore()
+        let document = try savedNote(in: store, content: "body")
+        let url = try XCTUnwrap(document.fileURL)
+
+        XCTAssertEqual(store.document(for: url)?.id, document.id)
+        XCTAssertNil(store.document(for: root.appendingPathComponent("nope.md")))
+    }
+
+    func testMovingANoteCarriesItsAssets() throws {
+        let store = makeStore()
+        let work = try XCTUnwrap(store.createFolder(named: "Work"))
+        let document = try savedNote(in: store, content: "body")
+        let asset = try addImage(to: document, in: store)
+
+        store.move(document, to: work.url)
+
+        let movedURL = try XCTUnwrap(document.fileURL)
+        let movedAsset = AttachmentStore.assetsDirectory(forNoteAt: movedURL)
+            .appendingPathComponent("pic.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movedAsset.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: asset.url.path))
+        XCTAssertEqual(document.content, "body\n![pic](\(asset.relativePath))\n")
+    }
+
+    func testDeletingAFolderCarriesAssetsToTheRoot() throws {
+        let store = makeStore()
+        let work = try XCTUnwrap(store.createFolder(named: "Work"))
+        let document = try savedNote(in: store, content: "body")
+        store.move(document, to: work.url)
+        let noteInWork = try XCTUnwrap(document.fileURL)
+        let source = root.appendingPathComponent("pic.png")
+        try Data("png".utf8).write(to: source)
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: noteInWork)
+        document.content = "body\n![pic](\(asset.relativePath))\n"
+        store.save(document)
+
+        store.deleteFolder(work)
+
+        let movedURL = try XCTUnwrap(document.fileURL)
+        XCTAssertEqual(movedURL.deletingLastPathComponent().lastPathComponent, "Notes")
+        let movedAsset = AttachmentStore.assetsDirectory(forNoteAt: movedURL)
+            .appendingPathComponent("pic.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movedAsset.path))
+        XCTAssertEqual(document.content, "body\n![pic](\(asset.relativePath))\n")
+    }
+
+    // MARK: - Helpers
+
+    @discardableResult
+    private func addImage(to document: NoteDocument, in store: NoteStore) throws -> NoteAsset {
+        let noteURL = try XCTUnwrap(document.fileURL)
+        let source = root.appendingPathComponent("pic.png")
+        try Data("png".utf8).write(to: source)
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: noteURL)
+        document.content += "\n![pic](\(asset.relativePath))\n"
+        store.save(document)
+        return asset
     }
 }

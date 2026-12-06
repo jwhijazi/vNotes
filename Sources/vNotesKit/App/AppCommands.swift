@@ -299,6 +299,12 @@ public struct AppCommands: Commands {
             .keyboardShortcut("t", modifiers: [.control, .command])
             .disabled(document == nil || store?.isPreviewEnabled == true)
 
+            Button("Insert Image…") {
+                if let store, let document { store.insertImage(for: document) }
+            }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+            .disabled(document == nil || store?.isPreviewEnabled == true)
+
             Toggle("Monospaced Font", isOn: Binding(
                 get: { Preferences.shared.useMonospacedFont },
                 set: { Preferences.shared.useMonospacedFont = $0 }

@@ -36,6 +36,9 @@ struct EditorAreaView: View {
                         stylesMarkdown: prefs.useMarkdownStyling,
                         onScroll: { offset in
                             prefs.setScrollPosition(Double(offset), for: document.fileURL)
+                        },
+                        insertImages: { inputs, index in
+                            store.insertImages(inputs, in: document, at: index)
                         }
                     ) {
                         store.contentDidChange(document)

@@ -12,11 +12,15 @@ struct MarkdownPreviewContent {
 
     static func make(source: String,
                      baseFont: NSFont,
-                     linkColor: NSColor) -> MarkdownPreviewContent {
+                     linkColor: NSColor,
+                     assetBaseURL: URL? = nil,
+                     maxImageWidth: CGFloat = 640) -> MarkdownPreviewContent {
         let rendered = NSMutableAttributedString(
             attributedString: MarkdownRenderer.render(source,
                                                       baseFont: baseFont,
-                                                      linkColor: linkColor)
+                                                      linkColor: linkColor,
+                                                      assetBaseURL: assetBaseURL,
+                                                      imageMaxWidth: maxImageWidth)
         )
 
         let paragraph = NSMutableParagraphStyle()

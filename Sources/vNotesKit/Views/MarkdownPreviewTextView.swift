@@ -12,6 +12,9 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
     let maxContentWidth: CGFloat?
     let styleKey: String
     let controller: EditorController
+    /// The note's folder, used to resolve relative image links.
+    var assetBaseURL: URL?
+    var imageMaxWidth: CGFloat = 640
     /// Follow the newest text when the reader is already at the bottom. The
     /// Assistant panel uses this while an answer streams.
     var sticksToBottom = false
@@ -71,6 +74,8 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
                            baseFont: baseFont,
                            linkColor: linkColor,
                            styleKey: styleKey,
+                           assetBaseURL: assetBaseURL,
+                           imageMaxWidth: imageMaxWidth,
                            force: true)
         controller.attachPreview(textView)
         return scrollView
@@ -86,7 +91,9 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         context.coordinator.update(source: source,
                                    baseFont: baseFont,
                                    linkColor: linkColor,
-                                   styleKey: styleKey)
+                                   styleKey: styleKey,
+                                   assetBaseURL: assetBaseURL,
+                                   imageMaxWidth: imageMaxWidth)
         context.coordinator.applyReadingWidth()
         controller.attachPreview(textView)
     }
@@ -105,6 +112,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
             let fontName: String
             let fontSize: CGFloat
             let styleKey: String
+            let assetBasePath: String
         }
 
         weak var textView: LinkPreviewTextView?
@@ -126,11 +134,14 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
                     baseFont: NSFont,
                     linkColor: NSColor,
                     styleKey: String,
+                    assetBaseURL: URL?,
+                    imageMaxWidth: CGFloat,
                     force: Bool = false) {
             let key = Key(source: source,
                           fontName: baseFont.fontName,
                           fontSize: baseFont.pointSize,
-                          styleKey: styleKey)
+                          styleKey: styleKey,
+                          assetBasePath: assetBaseURL?.path ?? "")
             guard force || key != lastKey else { return }
             lastKey = key
             guard let textView else { return }
@@ -144,7 +155,9 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 
             let content = MarkdownPreviewContent.make(source: source,
                                                       baseFont: baseFont,
-                                                      linkColor: linkColor)
+                                                      linkColor: linkColor,
+                                                      assetBaseURL: assetBaseURL,
+                                                      maxImageWidth: imageMaxWidth)
 
             textView.defaultParagraphStyle = content.paragraphStyle
             textView.textStorage?.setAttributedString(content.attributedString)

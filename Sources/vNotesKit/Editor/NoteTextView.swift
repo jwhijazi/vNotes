@@ -23,6 +23,8 @@ final class NoteTextView: NSTextView {
     var onTableAction: ((NoteTableAction, Int) -> Void)?
     /// Right-click Assistant commands for a selection.
     var onAssistantAction: ((AssistantSelectionAction) -> Void)?
+    /// Pictures from the clipboard or a drag. Returns true when handled.
+    var onInsertImages: (([NoteImageInput], Int?) -> Bool)?
     private var tableMenuIndex = 0
     private let tableMenuItemKey = "vNotes.tableMenuItem"
     private let assistantMenuItemKey = "vNotes.assistantMenuItem"
@@ -117,5 +119,49 @@ final class NoteTextView: NSTextView {
         guard let raw = sender.representedObject as? String,
               let action = AssistantSelectionAction(rawValue: raw) else { return }
         onAssistantAction?(action)
+    }
+
+    // MARK: - Images
+
+    /// Command-V. Falls back to the normal text paste when the clipboard holds
+    /// no picture.
+    override func paste(_ sender: Any?) {
+        guard isEditable else {
+            super.paste(sender)
+            return
+        }
+        if insertImages(from: NSPasteboard.general) { return }
+        super.paste(sender)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard isEditable else { return super.draggingEntered(sender) }
+        return NoteImageInput.inputs(from: sender.draggingPasteboard).isEmpty
+            ? super.draggingEntered(sender)
+            : .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard isEditable else { return super.draggingUpdated(sender) }
+        return NoteImageInput.inputs(from: sender.draggingPasteboard).isEmpty
+            ? super.draggingUpdated(sender)
+            : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard isEditable else { return super.performDragOperation(sender) }
+        guard !NoteImageInput.inputs(from: sender.draggingPasteboard).isEmpty else {
+            return super.performDragOperation(sender)
+        }
+        let point = convert(sender.draggingLocation, from: nil)
+        let index = characterIndexForInsertion(at: point)
+        return insertImages(from: sender.draggingPasteboard, at: index)
+    }
+
+    @discardableResult
+    func insertImages(from pasteboard: NSPasteboard, at index: Int? = nil) -> Bool {
+        let inputs = NoteImageInput.inputs(from: pasteboard)
+        guard !inputs.isEmpty, let onInsertImages else { return false }
+        return onInsertImages(inputs, index)
     }
 }

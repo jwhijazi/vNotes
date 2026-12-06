@@ -217,6 +217,39 @@ public final class EditorController: ObservableObject {
         return ns.substring(from: start)
     }
 
+    // MARK: - Images
+
+    /// Inserts `![alt](path)` at the caret, or at `index`, as one undoable
+    /// edit, separated from the surrounding blocks the same way a table is.
+    @discardableResult
+    public func insertImageMarkdown(alt: String, path: String, at index: Int? = nil) -> Bool {
+        guard let textView, textView.isEditable else { return false }
+        let range = textView.selectedRange()
+        let source = textView.string as NSString
+        let caret = min(index ?? range.location, source.length)
+        let before = caret > 0
+            ? source.substring(with: NSRange(location: caret - 1, length: 1))
+            : ""
+        let after = caret < source.length
+            ? source.substring(with: NSRange(location: caret, length: 1))
+            : ""
+        let prefix = (before.isEmpty || before == "\n") ? "" : "\n\n"
+        let suffix = (after.isEmpty || after == "\n") ? "\n" : "\n\n"
+        let cleanAlt = alt
+            .replacingOccurrences(of: "[", with: "")
+            .replacingOccurrences(of: "]", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = "![\(cleanAlt)](\(path))"
+        let insertion = prefix + line + suffix
+
+        textView.breakUndoCoalescing()
+        textView.insertText(insertion, replacementRange: NSRange(location: caret, length: 0))
+        textView.undoManager?.setActionName("Insert Image")
+        textView.scrollRangeToVisible(textView.selectedRange())
+        textView.window?.makeFirstResponder(textView)
+        return true
+    }
+
     // MARK: - Tables
 
     /// Opens the table sheet at the caret for a new table, or for the existing

@@ -10,7 +10,9 @@ public enum MarkdownRenderer {
 
     public static func render(_ source: String,
                               baseFont: NSFont,
-                              linkColor: NSColor = .linkColor) -> NSAttributedString {
+                              linkColor: NSColor = .linkColor,
+                              assetBaseURL: URL? = nil,
+                              imageMaxWidth: CGFloat = 640) -> NSAttributedString {
         let output = NSMutableAttributedString()
         let lines = source.components(separatedBy: "\n")
         var index = 0
@@ -44,7 +46,9 @@ public enum MarkdownRenderer {
             if let parsed = MarkdownTable.table(in: lines, startingAt: index) {
                 output.append(renderTable(parsed.table,
                                           baseFont: baseFont,
-                                          linkColor: linkColor))
+                                          linkColor: linkColor,
+                                          assetBaseURL: assetBaseURL,
+                                          imageMaxWidth: imageMaxWidth))
                 output.append(NSAttributedString(string: "\n"))
                 index += parsed.lineCount
                 continue
@@ -53,7 +57,12 @@ public enum MarkdownRenderer {
             if trimmed.hasPrefix("#") {
                 let hashes = trimmed.prefix(while: { $0 == "#" }).count
                 let text = String(trimmed.dropFirst(hashes)).trimmingCharacters(in: .whitespaces)
-                output.append(renderHeading(text, level: min(hashes, 6), baseFont: baseFont, linkColor: linkColor))
+                output.append(renderHeading(text,
+                                            level: min(hashes, 6),
+                                            baseFont: baseFont,
+                                            linkColor: linkColor,
+                                            assetBaseURL: assetBaseURL,
+                                            imageMaxWidth: imageMaxWidth))
                 output.append(NSAttributedString(string: "\n"))
                 index += 1
                 continue
@@ -74,7 +83,11 @@ public enum MarkdownRenderer {
                     quoteLines.append(String(candidate.dropFirst()).trimmingCharacters(in: .whitespaces))
                     index += 1
                 }
-                output.append(renderQuote(quoteLines, baseFont: baseFont, linkColor: linkColor))
+                output.append(renderQuote(quoteLines,
+                                          baseFont: baseFont,
+                                          linkColor: linkColor,
+                                          assetBaseURL: assetBaseURL,
+                                          imageMaxWidth: imageMaxWidth))
                 output.append(NSAttributedString(string: "\n"))
                 continue
             }
@@ -90,7 +103,11 @@ public enum MarkdownRenderer {
                     cursor += 1
                 }
                 index = cursor
-                output.append(renderList(items, baseFont: baseFont, linkColor: linkColor))
+                output.append(renderList(items,
+                                         baseFont: baseFont,
+                                         linkColor: linkColor,
+                                         assetBaseURL: assetBaseURL,
+                                         imageMaxWidth: imageMaxWidth))
                 output.append(NSAttributedString(string: "\n"))
                 continue
             }
@@ -107,7 +124,11 @@ public enum MarkdownRenderer {
                 paragraph.append(lines[index])
                 index += 1
             }
-            output.append(renderInline(paragraph.joined(separator: "\n"), baseFont: baseFont, linkColor: linkColor))
+            output.append(renderInline(paragraph.joined(separator: "\n"),
+                                       baseFont: baseFont,
+                                       linkColor: linkColor,
+                                       assetBaseURL: assetBaseURL,
+                                       imageMaxWidth: imageMaxWidth))
             output.append(NSAttributedString(string: "\n"))
         }
 
@@ -125,9 +146,15 @@ public enum MarkdownRenderer {
     private static func renderHeading(_ text: String,
                                       level: Int,
                                       baseFont: NSFont,
-                                      linkColor: NSColor) -> NSAttributedString {
+                                      linkColor: NSColor,
+                                      assetBaseURL: URL?,
+                                      imageMaxWidth: CGFloat) -> NSAttributedString {
         let size = MarkdownTypeScale.headingSize(level: level, basePointSize: baseFont.pointSize)
-        let body = renderInline(text, baseFont: baseFont, linkColor: linkColor)
+        let body = renderInline(text,
+                                baseFont: baseFont,
+                                linkColor: linkColor,
+                                assetBaseURL: assetBaseURL,
+                                imageMaxWidth: imageMaxWidth)
         let result = NSMutableAttributedString(attributedString: body)
         result.addAttributes([.font: NSFont.boldSystemFont(ofSize: size), .foregroundColor: NSColor.labelColor],
                               range: NSRange(location: 0, length: result.length))
@@ -136,10 +163,16 @@ public enum MarkdownRenderer {
 
     private static func renderQuote(_ lines: [String],
                                     baseFont: NSFont,
-                                    linkColor: NSColor) -> NSAttributedString {
+                                    linkColor: NSColor,
+                                    assetBaseURL: URL?,
+                                    imageMaxWidth: CGFloat) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for (offset, line) in lines.enumerated() {
-            let body = renderInline(line, baseFont: baseFont, linkColor: linkColor)
+            let body = renderInline(line,
+                                    baseFont: baseFont,
+                                    linkColor: linkColor,
+                                    assetBaseURL: assetBaseURL,
+                                    imageMaxWidth: imageMaxWidth)
             result.append(NSAttributedString(string: "▎ ", attributes: [
                 .font: baseFont,
                 .foregroundColor: NSColor.tertiaryLabelColor
@@ -157,7 +190,9 @@ public enum MarkdownRenderer {
 
     private static func renderList(_ items: [ListItem],
                                    baseFont: NSFont,
-                                   linkColor: NSColor) -> NSAttributedString {
+                                   linkColor: NSColor,
+                                   assetBaseURL: URL?,
+                                   imageMaxWidth: CGFloat) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for (offset, item) in items.enumerated() {
             let bullet = item.ordered ? "\(offset + 1)." : "•"
@@ -165,7 +200,11 @@ public enum MarkdownRenderer {
                 .font: baseFont,
                 .foregroundColor: NSColor.tertiaryLabelColor
             ]))
-            result.append(renderInline(item.text, baseFont: baseFont, linkColor: linkColor))
+            result.append(renderInline(item.text,
+                                       baseFont: baseFont,
+                                       linkColor: linkColor,
+                                       assetBaseURL: assetBaseURL,
+                                       imageMaxWidth: imageMaxWidth))
             if offset < items.count - 1 {
                 result.append(NSAttributedString(string: "\n"))
             }
@@ -175,7 +214,9 @@ public enum MarkdownRenderer {
 
     private static func renderTable(_ table: MarkdownTable,
                                     baseFont: NSFont,
-                                    linkColor: NSColor) -> NSAttributedString {
+                                    linkColor: NSColor,
+                                    assetBaseURL: URL?,
+                                    imageMaxWidth: CGFloat) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let textTable = NSTextTable()
         textTable.numberOfColumns = table.columnCount
@@ -216,7 +257,9 @@ public enum MarkdownRenderer {
                 let cell = NSMutableAttributedString(
                     attributedString: renderInline(text.isEmpty ? " " : text,
                                                    baseFont: baseFont,
-                                                   linkColor: linkColor)
+                                                   linkColor: linkColor,
+                                                   assetBaseURL: assetBaseURL,
+                                                   imageMaxWidth: imageMaxWidth)
                 )
                 let fullRange = NSRange(location: 0, length: cell.length)
                 if row == 0, fullRange.length > 0 {
@@ -318,18 +361,25 @@ public enum MarkdownRenderer {
 
     public static func renderInline(_ text: String,
                                     baseFont: NSFont,
-                                    linkColor: NSColor = .linkColor) -> NSAttributedString {
+                                    linkColor: NSColor = .linkColor,
+                                    assetBaseURL: URL? = nil,
+                                    imageMaxWidth: CGFloat = 640) -> NSAttributedString {
         let output = NSMutableAttributedString()
         let base: [NSAttributedString.Key: Any] = [
             .font: baseFont,
             .foregroundColor: NSColor.labelColor
         ]
-        appendInline(text, base: base, linkColor: linkColor, to: output)
+        appendInline(text,
+                     base: base,
+                     linkColor: linkColor,
+                     assetBaseURL: assetBaseURL,
+                     imageMaxWidth: imageMaxWidth,
+                     to: output)
         return output
     }
 
     private enum Marker: Int {
-        case code, bold, strike, link, italic
+        case code, bold, strike, link, italic, image
     }
 
     private struct MarkerHit {
@@ -342,6 +392,8 @@ public enum MarkdownRenderer {
     private static func appendInline(_ text: String,
                                      base: [NSAttributedString.Key: Any],
                                      linkColor: NSColor,
+                                     assetBaseURL: URL?,
+                                     imageMaxWidth: CGFloat,
                                      to output: NSMutableAttributedString) {
         let ns = text as NSString
         var cursor = 0
@@ -372,21 +424,36 @@ public enum MarkdownRenderer {
                 var boldBase = base
                 boldBase[.font] = NSFont.boldSystemFont(ofSize: baseFontSize(base))
                 let piece = NSMutableAttributedString()
-                appendInline(String(inner.dropFirst(2).dropLast(2)), base: boldBase, linkColor: linkColor, to: piece)
+                appendInline(String(inner.dropFirst(2).dropLast(2)),
+                             base: boldBase,
+                             linkColor: linkColor,
+                             assetBaseURL: assetBaseURL,
+                             imageMaxWidth: imageMaxWidth,
+                             to: piece)
                 output.append(piece)
             case .strike:
                 flush()
                 var strikeBase = base
                 strikeBase[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                 let piece = NSMutableAttributedString()
-                appendInline(String(inner.dropFirst(2).dropLast(2)), base: strikeBase, linkColor: linkColor, to: piece)
+                appendInline(String(inner.dropFirst(2).dropLast(2)),
+                             base: strikeBase,
+                             linkColor: linkColor,
+                             assetBaseURL: assetBaseURL,
+                             imageMaxWidth: imageMaxWidth,
+                             to: piece)
                 output.append(piece)
             case .italic:
                 flush()
                 var italicBase = base
                 italicBase[.font] = italicFont(baseFontSize(base))
                 let piece = NSMutableAttributedString()
-                appendInline(String(inner.dropFirst().dropLast()), base: italicBase, linkColor: linkColor, to: piece)
+                appendInline(String(inner.dropFirst().dropLast()),
+                             base: italicBase,
+                             linkColor: linkColor,
+                             assetBaseURL: assetBaseURL,
+                             imageMaxWidth: imageMaxWidth,
+                             to: piece)
                 output.append(piece)
             case .link:
                 flush()
@@ -399,6 +466,21 @@ public enum MarkdownRenderer {
                     linkBase[.link] = url
                 }
                 output.append(NSAttributedString(string: title, attributes: linkBase))
+            case .image:
+                flush()
+                let raw = String(inner)
+                if let fragment = imageFragment(raw,
+                                                base: base,
+                                                assetBaseURL: assetBaseURL,
+                                                maxWidth: imageMaxWidth) {
+                    output.append(fragment)
+                } else {
+                    var fallbackBase = base
+                    fallbackBase[.foregroundColor] = NSColor.secondaryLabelColor
+                    let alt = imageParts(raw)?.alt ?? raw
+                    output.append(NSAttributedString(string: alt.isEmpty ? raw : alt,
+                                                     attributes: fallbackBase))
+                }
             }
 
             cursor = hit.end
@@ -444,7 +526,14 @@ public enum MarkdownRenderer {
             let parenStart = close.location + 1
             if parenStart < ns.length, ns.character(at: parenStart) == 40,
                let end = find(")", in: NSRange(location: parenStart + 1, length: ns.length - parenStart - 1)) {
-                candidates.append(MarkerHit(marker: .link, location: open.location, length: end.upperBound - open.location))
+                // `![alt](path)` is an image; the `!` belongs to the marker.
+                let isImage = open.location > from
+                    && ns.character(at: open.location - 1) == 33
+                let marker: Marker = isImage ? .image : .link
+                let location = isImage ? open.location - 1 : open.location
+                candidates.append(MarkerHit(marker: marker,
+                                            location: location,
+                                            length: end.upperBound - location))
             }
         }
 
@@ -469,6 +558,56 @@ public enum MarkdownRenderer {
               let scheme = url.scheme?.lowercased(),
               ["http", "https", "mailto"].contains(scheme) else { return nil }
         return url
+    }
+
+    // MARK: - Images
+
+    private static func imageParts(_ raw: String) -> (alt: String, path: String)? {
+        guard raw.hasPrefix("!["),
+              let close = raw.range(of: "]("),
+              raw.hasSuffix(")") else { return nil }
+        let altStart = raw.index(raw.startIndex, offsetBy: 2)
+        let alt = String(raw[altStart..<close.lowerBound])
+        let path = String(raw[close.upperBound..<raw.index(before: raw.endIndex)])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return nil }
+        return (alt, path)
+    }
+
+    /// Local files only. A remote URL is left as text so a note open offline
+    /// never makes a network request.
+    private static func imageFileURL(path: String, baseURL: URL?) -> URL? {
+        let decoded = path.removingPercentEncoding ?? path
+        if let url = URL(string: path), let scheme = url.scheme?.lowercased() {
+            return scheme == "file" ? url : nil
+        }
+        if decoded.hasPrefix("/") {
+            return URL(fileURLWithPath: decoded)
+        }
+        guard let baseURL else { return nil }
+        return baseURL.appendingPathComponent(decoded)
+    }
+
+    private static func imageFragment(_ raw: String,
+                                      base: [NSAttributedString.Key: Any],
+                                      assetBaseURL: URL?,
+                                      maxWidth: CGFloat) -> NSAttributedString? {
+        guard let parts = imageParts(raw),
+              let fileURL = imageFileURL(path: parts.path, baseURL: assetBaseURL),
+              let image = NSImage(contentsOf: fileURL),
+              image.size.width > 0,
+              image.size.height > 0 else { return nil }
+
+        let scale = min(1, maxWidth / image.size.width)
+        let size = NSSize(width: (image.size.width * scale).rounded(),
+                          height: (image.size.height * scale).rounded())
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(origin: .zero, size: size)
+
+        let fragment = NSMutableAttributedString(attachment: attachment)
+        fragment.addAttributes(base, range: NSRange(location: 0, length: fragment.length))
+        return fragment
     }
 
     private static func baseFontSize(_ attributes: [NSAttributedString.Key: Any]) -> CGFloat {

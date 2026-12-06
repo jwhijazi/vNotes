@@ -13,6 +13,7 @@ public struct TextViewRepresentable: NSViewRepresentable {
     public let maxContentWidth: CGFloat?
     public let stylesMarkdown: Bool
     public let onScroll: (CGFloat) -> Void
+    public let insertImages: ([NoteImageInput], Int?) -> Bool
     public let onChange: () -> Void
 
     public init(text: Binding<String>,
@@ -24,6 +25,7 @@ public struct TextViewRepresentable: NSViewRepresentable {
                 maxContentWidth: CGFloat? = nil,
                 stylesMarkdown: Bool = true,
                 onScroll: @escaping (CGFloat) -> Void = { _ in },
+                insertImages: @escaping ([NoteImageInput], Int?) -> Bool = { _, _ in false },
                 onChange: @escaping () -> Void = {}) {
         self._text = text
         self.documentID = documentID
@@ -34,6 +36,7 @@ public struct TextViewRepresentable: NSViewRepresentable {
         self.maxContentWidth = maxContentWidth
         self.stylesMarkdown = stylesMarkdown
         self.onScroll = onScroll
+        self.insertImages = insertImages
         self.onChange = onChange
     }
 
@@ -66,6 +69,10 @@ public struct TextViewRepresentable: NSViewRepresentable {
         textView.onAssistantAction = { [weak coordinator = context.coordinator] action in
             coordinator?.handleAssistantAction(action)
         }
+        textView.onInsertImages = { [weak coordinator = context.coordinator] inputs, index in
+            coordinator?.parent.insertImages(inputs, index) ?? false
+        }
+        textView.registerForDraggedTypes([.fileURL, .png, .tiff])
         textView.identifier = NSUserInterfaceItemIdentifier(documentID.uuidString)
         textView.isRichText = false
         textView.importsGraphics = false

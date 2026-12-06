@@ -14,7 +14,9 @@ struct MarkdownPreviewView: View {
                                 linkColor: linkColor,
                                 maxContentWidth: contentWidth,
                                 styleKey: themeStore.accent.rawValue,
-                                controller: controller)
+                                controller: controller,
+                                assetBaseURL: document.fileURL?.deletingLastPathComponent(),
+                                imageMaxWidth: contentWidth ?? 640)
             .background(Color(nsColor: .textBackgroundColor))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

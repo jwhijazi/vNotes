@@ -158,6 +158,7 @@ public struct LibraryStore {
             }
             try FileManager.default.moveItem(at: note, to: target)
             MetadataStore.moveSidecar(from: note, to: target)
+            AttachmentStore.carryAssets(fromNoteAt: note, toNoteAt: target)
             moves[note] = target
         }
         try FileManager.default.removeItem(at: folder.url)
@@ -177,6 +178,7 @@ public struct LibraryStore {
         }
         try FileManager.default.moveItem(at: noteURL, to: destination)
         MetadataStore.moveSidecar(from: noteURL, to: destination)
+        AttachmentStore.carryAssets(fromNoteAt: noteURL, toNoteAt: destination)
         return destination
     }
 

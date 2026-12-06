@@ -111,6 +111,28 @@ final class EditorSelectionTests: XCTestCase {
         XCTAssertEqual(triggered, .explain)
     }
 
+    func testInsertingAnImageAddsOneMarkdownLineAndUndoes() throws {
+        let (textView, window, controller) = try makeEditor("Hello")
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+
+        XCTAssertTrue(controller.insertImageMarkdown(alt: "Photo",
+                                                     path: ".Note.assets/Photo.png"))
+        XCTAssertEqual(textView.string,
+                       "Hello\n\n![Photo](.Note.assets/Photo.png)\n")
+
+        window.undoManager?.undo()
+        XCTAssertEqual(textView.string, "Hello")
+    }
+
+    func testImageAltTextDropsBrackets() throws {
+        let (textView, _, controller) = try makeEditor("")
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+
+        XCTAssertTrue(controller.insertImageMarkdown(alt: "a [b] c",
+                                                     path: ".Note.assets/a.png"))
+        XCTAssertTrue(textView.string.contains("![a b c](.Note.assets/a.png)"))
+    }
+
     private func makeEditor(_ text: String) throws -> (NoteTextView, NSWindow, EditorController) {
         let textView = NoteTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
         textView.isEditable = true

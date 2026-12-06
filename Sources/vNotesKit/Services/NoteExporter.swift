@@ -106,7 +106,8 @@ public enum NoteExporter {
                              title: String,
                              format: ExportFormat,
                              to url: URL,
-                             style: NoteExportStyle) throws {
+                             style: NoteExportStyle,
+                             assetBaseURL: URL? = nil) throws {
         switch format {
         case .plainText:
             try content.write(to: url, atomically: true, encoding: .utf8)
@@ -121,7 +122,8 @@ public enum NoteExporter {
             try writePDF(content: content,
                          title: title,
                          to: url,
-                         style: style)
+                         style: style,
+                         assetBaseURL: assetBaseURL)
         }
     }
 
@@ -140,10 +142,14 @@ public enum NoteExporter {
     private static func writePDF(content: String,
                                  title: String,
                                  to url: URL,
-                                 style: NoteExportStyle) throws {
+                                 style: NoteExportStyle,
+                                 assetBaseURL: URL?) throws {
         let preview = MarkdownPreviewContent.make(source: content,
                                                   baseFont: style.baseFont,
-                                                  linkColor: style.linkColor)
+                                                  linkColor: style.linkColor,
+                                                  assetBaseURL: assetBaseURL,
+                                                  maxImageWidth: min(style.contentWidth ?? 640,
+                                                                     612 - 108))
 
         let printInfo = NSPrintInfo()
         printInfo.paperSize = NSSize(width: 612, height: 792)
