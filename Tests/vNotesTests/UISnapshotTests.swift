@@ -903,7 +903,45 @@ final class UISnapshotTests: XCTestCase {
                         styleMask: [.titled, .closable])
     }
 
+    func testPreviewImageLightAndDark() throws {
+        let library = try makeLibrary()
+        let noteURL = try XCTUnwrap(library.primary.fileURL)
+        let source = temporaryRoot.appendingPathComponent("snapshot-photo.png")
+        try snapshotImageData().write(to: source)
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: noteURL)
+        library.primary.content = """
+        # Photo
+
+        A picture, a missing picture, and a remote one.
+
+        ![A blue gradient](\(asset.relativePath))
+
+        ![Missing](.Weekly-plan.assets/gone.png)
+
+        ![Remote](https://example.com/photo.png)
+
+        After the pictures.
+        """
+        library.store.save(library.primary)
+        library.store.isPreviewEnabled = true
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-preview-image")
+    }
+
     // MARK: - Capture helpers
+
+    private func snapshotImageData() throws -> Data {
+        let size = NSSize(width: 320, height: 180)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSGradient(colors: [.systemBlue, .systemTeal])?
+            .draw(in: NSRect(origin: .zero, size: size), angle: 0)
+        image.unlockFocus()
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    }
 
     private func captureBoth(_ view: some View,
                              size: NSSize,

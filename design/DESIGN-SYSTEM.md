@@ -145,6 +145,8 @@ or `useMarkdownStyling` changes.
 | `.tertiaryLabelColor` | Markdown markers, fences, list markers, and rules. |
 | Bold base font | Heading text, at the same point size as body. |
 | `AccentColor.text(for:isDark:)` | Link titles, underlined. |
+| `.secondaryLabelColor` | Image alt text; never underlined. |
+| `.tertiaryLabelColor` | Image syntax, `![` and `](path)`. |
 | Monospaced base font | Inline code and fenced code. |
 | 6–8% label background | Inline code fill. |
 | `CodeBlockStyle` | Fenced code panel: 8 pt radius, 12 pt side inset, 10 pt top and bottom, 18 pt from the text around it. The editor and preview share it. |
@@ -194,6 +196,28 @@ The preview keeps the same reading measure and 3 pt leading as the editor.
 The fetch is HTTPS only, ephemeral, cookie-free, 8 s, 1 MB, and caches 40
 previews. It starts after 0.35 s over the link and never executes HTML. HTTP
 links get an insecure-link message instead.
+
+## Pictures
+
+| Element | Use |
+|---|---|
+| `.Note.assets/` | Hidden folder beside the note. Never shown in the library. |
+| 2048 px | Long-edge cap when a picture is stored. Larger files scale down. |
+| Reading measure | Maximum drawn width in preview and PDF. |
+| `.tertiaryLabelColor` | Image syntax markers in the source editor. |
+| `.secondaryLabelColor` | Alt text in the source editor; missing and remote placeholders in preview. |
+| 8 pt radius | HTML export image and placeholder block. |
+| 4–6% label fill | HTML placeholder block only; never accent. |
+
+Rules:
+
+- Pictures are content, never chrome. No accent fill, border, or shadow.
+- Local files only. A missing file shows `Image not found: <alt>`; a remote
+  URL shows `Remote image: <alt>`. Never fetch on open or preview.
+- HTML export embeds the bytes as a data URI, so one file travels. PDF uses
+  the preview drawing. Plain text keeps the Markdown line.
+- The source editor styles the line as text: muted syntax, secondary alt, no
+  underline, and no inline thumbnail.
 
 ## Tables
 
