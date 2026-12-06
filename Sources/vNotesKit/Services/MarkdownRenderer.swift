@@ -477,9 +477,10 @@ public enum MarkdownRenderer {
                 } else {
                     var fallbackBase = base
                     fallbackBase[.foregroundColor] = NSColor.secondaryLabelColor
-                    let alt = MarkdownImage.parts(in: raw)?.alt ?? raw
-                    output.append(NSAttributedString(string: alt.isEmpty ? raw : alt,
-                                                     attributes: fallbackBase))
+                    output.append(NSAttributedString(
+                        string: MarkdownImage.placeholderText(for: raw),
+                        attributes: fallbackBase
+                    ))
                 }
             }
 

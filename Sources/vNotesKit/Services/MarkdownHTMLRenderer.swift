@@ -278,10 +278,10 @@ public enum MarkdownHTMLRenderer {
                                                        baseURL: assetBaseURL),
                    let dataURL = MarkdownImage.dataURL(for: fileURL) {
                     output += "<img src=\"\(dataURL)\" alt=\"\(escape(parts.alt))\">"
-                } else if let parts = MarkdownImage.parts(in: raw) {
-                    output += escape(parts.alt.isEmpty ? raw : parts.alt)
                 } else {
-                    output += escape(raw)
+                    output += "<span class=\"image-placeholder\">"
+                        + escape(MarkdownImage.placeholderText(for: raw))
+                        + "</span>"
                 }
             }
 
@@ -457,6 +457,15 @@ public enum MarkdownHTMLRenderer {
           height: auto;
           margin: 1.25em 0;
           border-radius: 8px;
+        }
+        .image-placeholder {
+          display: block;
+          margin: 1.25em 0;
+          padding: 12px 14px;
+          color: rgba(0, 0, 0, 0.52);
+          background: rgba(0, 0, 0, 0.04);
+          border-radius: 8px;
+          font-size: 0.95em;
         }
         blockquote {
           margin: 1.25em 0;

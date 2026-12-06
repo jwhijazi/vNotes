@@ -77,6 +77,30 @@ final class AttachmentStoreTests: XCTestCase {
         XCTAssertEqual(asset.url.pathExtension, "png")
     }
 
+    func testUppercaseExtensionIsLowercased() throws {
+        let note = try makeNote("Note.md")
+        let source = try makePNG(named: "Photo.PNG", width: 8, height: 4)
+
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: note)
+
+        XCTAssertEqual(asset.url.lastPathComponent, "Photo.png")
+    }
+
+    func testCopyAssetsLeavesTheOriginalAndCopiesTheFiles() throws {
+        let first = try makeNote("First.md")
+        let second = try makeNote("Second.md")
+        let source = try makeFile("pic.png")
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: first)
+
+        let renames = AttachmentStore.copyAssets(fromNoteAt: first, toNoteAt: second)
+
+        XCTAssertTrue(renames.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: asset.url.path))
+        let copied = AttachmentStore.assetsDirectory(forNoteAt: second)
+            .appendingPathComponent("pic.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copied.path))
+    }
+
     func testSafeNameReplacesUnsafeCharacters() {
         XCTAssertEqual(AttachmentStore.safeName("a b/c:d"), "a-b-c-d")
         XCTAssertEqual(AttachmentStore.safeName("  "), "image")

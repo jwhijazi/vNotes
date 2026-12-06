@@ -56,6 +56,7 @@ final class MarkdownImageTests: XCTestCase {
                                                assetBaseURL: root)
 
         XCTAssertTrue(rendered.string.contains("Missing picture"))
+        XCTAssertTrue(rendered.string.contains("Image not found"))
         XCTAssertNil(rendered.attribute(.attachment, at: 0, effectiveRange: nil))
     }
 
@@ -65,6 +66,7 @@ final class MarkdownImageTests: XCTestCase {
                                                assetBaseURL: root)
 
         XCTAssertTrue(rendered.string.contains("Remote"))
+        XCTAssertTrue(rendered.string.contains("Remote image"))
         XCTAssertFalse(rendered.string.contains("\u{FFFC}"))
     }
 

@@ -24,6 +24,16 @@ final class NoteTitleTests: XCTestCase {
         XCTAssertEqual(NoteTitle.replacingTitle(in: "", with: "New"), "")
         XCTAssertEqual(NoteTitle.replacingTitle(in: "\n\n", with: "New"), "\n\n")
     }
+
+    func testImageLineIsNotATitle() {
+        XCTAssertEqual(NoteTitle.title(in: "![Photo](a.png)\n\nBody text",
+                                       fallback: "File"),
+                       "Body text")
+        XCTAssertEqual(NoteTitle.title(in: "![Photo](a.png)", fallback: "File"),
+                       "File")
+        XCTAssertEqual(NoteTitle.replacingTitle(in: "![Photo](a.png)", with: "New"),
+                       "![Photo](a.png)")
+    }
 }
 
 @MainActor

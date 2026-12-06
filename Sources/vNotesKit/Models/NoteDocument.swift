@@ -80,6 +80,9 @@ public enum NoteTitle {
     private static func title(fromLine rawLine: String) -> String? {
         var line = rawLine.trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { return nil }
+        // A picture line is content, never the note's title. Renaming a note
+        // that starts with an image must not overwrite the image line.
+        if MarkdownImage.parts(in: line) != nil { return nil }
         while line.hasPrefix("#") { line.removeFirst() }
         line = line.trimmingCharacters(in: .whitespaces)
         return line.isEmpty ? nil : line

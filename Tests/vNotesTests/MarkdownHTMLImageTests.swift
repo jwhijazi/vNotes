@@ -32,14 +32,28 @@ final class MarkdownHTMLImageTests: XCTestCase {
         let html = render("![Gone](nope.png)")
 
         XCTAssertFalse(html.contains("<img"))
-        XCTAssertTrue(html.contains("Gone"))
+        XCTAssertTrue(html.contains("Image not found: Gone"))
+        XCTAssertTrue(html.contains("class=\"image-placeholder\""))
     }
 
     func testRemoteImageStaysText() {
         let html = render("![Remote](https://example.com/a.png)")
 
         XCTAssertFalse(html.contains("<img"))
-        XCTAssertTrue(html.contains("Remote"))
+        XCTAssertTrue(html.contains("Remote image: Remote"))
+    }
+
+    func testCorruptImageFallsBackToPlaceholder() throws {
+        let note = root.appendingPathComponent("Note.md")
+        try "".write(to: note, atomically: true, encoding: .utf8)
+        let bad = root.appendingPathComponent("bad.png")
+        try Data("not an image".utf8).write(to: bad)
+        let asset = try AttachmentStore.storeImage(at: bad, forNoteAt: note)
+
+        let html = render("![Broken](\(asset.relativePath))")
+
+        XCTAssertFalse(html.contains("<img"))
+        XCTAssertTrue(html.contains("Image not found: Broken"))
     }
 
     func testExportWritesTheEmbeddedImage() throws {
