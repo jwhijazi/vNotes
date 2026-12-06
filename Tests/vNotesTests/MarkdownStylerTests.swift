@@ -59,6 +59,59 @@ final class MarkdownStylerTests: XCTestCase {
         XCTAssertNotEqual(color, .labelColor)
     }
 
+    func testImageSyntaxIsMutedAndAltIsSecondary() {
+        let source = "See ![A photo](.Note.assets/Photo.png) now"
+        let textView = styled(source)
+        let storage = textView.textStorage!
+        let ns = textView.string as NSString
+
+        let open = ns.range(of: "![")
+        let openColor = storage.attribute(.foregroundColor,
+                                          at: open.location,
+                                          effectiveRange: nil) as? NSColor
+        XCTAssertEqual(openColor, .tertiaryLabelColor)
+
+        let alt = ns.range(of: "A photo")
+        let altColor = storage.attribute(.foregroundColor,
+                                         at: alt.location,
+                                         effectiveRange: nil) as? NSColor
+        XCTAssertEqual(altColor, .secondaryLabelColor)
+        XCTAssertNil(storage.attribute(.underlineStyle, at: alt.location, effectiveRange: nil))
+
+        let path = ns.range(of: ".Note.assets/Photo.png")
+        let pathColor = storage.attribute(.foregroundColor,
+                                          at: path.location,
+                                          effectiveRange: nil) as? NSColor
+        XCTAssertEqual(pathColor, .tertiaryLabelColor)
+        XCTAssertEqual(textView.string, source)
+    }
+
+    func testEmptyAltImageMarkersAreDimmed() {
+        let textView = styled("![](a.png)")
+        let color = textView.textStorage?.attribute(.foregroundColor,
+                                                    at: 0,
+                                                    effectiveRange: nil) as? NSColor
+        XCTAssertEqual(color, .tertiaryLabelColor)
+        XCTAssertEqual(textView.string, "![](a.png)")
+    }
+
+    func testLinkAfterImageStaysAccentAndUnderlined() {
+        let source = "![p](a.png) and [docs](https://example.com)"
+        let textView = styled(source)
+        let ns = textView.string as NSString
+        let docs = ns.range(of: "docs")
+        let underline = textView.textStorage?.attribute(.underlineStyle,
+                                                        at: docs.location,
+                                                        effectiveRange: nil) as? Int
+        let color = textView.textStorage?.attribute(.foregroundColor,
+                                                    at: docs.location,
+                                                    effectiveRange: nil) as? NSColor
+
+        XCTAssertEqual(underline, NSUnderlineStyle.single.rawValue)
+        XCTAssertNotEqual(color, .tertiaryLabelColor)
+        XCTAssertNotEqual(color, .secondaryLabelColor)
+    }
+
     func testFencedCodeIsMonospacedAndFenceMarkersAreDimmed() {
         let textView = styled("```swift\nlet x = 1\n```")
         let codeRange = (textView.string as NSString).range(of: "let x")

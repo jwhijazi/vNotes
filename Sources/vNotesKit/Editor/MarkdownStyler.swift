@@ -23,7 +23,7 @@ final class MarkdownStyler {
     private var styledCodeBlocks: [NSRange] = []
 
     private struct InlineHit {
-        enum Kind { case code, bold, italic, strike, link }
+        enum Kind { case code, bold, italic, strike, link, image }
         let kind: Kind
         let fullRange: NSRange
         let innerRange: NSRange
@@ -349,6 +349,20 @@ final class MarkdownStyler {
                     .foregroundColor: linkColor(),
                     .underlineStyle: NSUnderlineStyle.single.rawValue
                 ], range: hit.innerRange)
+
+            case .image:
+                // One muted unit: the `![`, the alt text, and the `](path)`.
+                // It is text in the source editor, not a clickable link.
+                setColor(.tertiaryLabelColor,
+                         range: NSRange(location: hit.fullRange.location, length: 2),
+                         in: storage)
+                setColor(.secondaryLabelColor,
+                         range: hit.innerRange,
+                         in: storage)
+                setColor(.tertiaryLabelColor,
+                         range: NSRange(location: NSMaxRange(hit.innerRange),
+                                        length: NSMaxRange(hit.fullRange) - NSMaxRange(hit.innerRange)),
+                         in: storage)
             }
 
             cursor = NSMaxRange(hit.fullRange)
@@ -410,10 +424,14 @@ final class MarkdownStyler {
                                      range: NSRange(location: afterBracket + 1,
                                                     length: limit - afterBracket - 1)) {
                 let titleRange = NSRange(location: open + 1, length: closeBracket - open - 1)
-                if titleRange.length > 0 {
-                    hits.append(InlineHit(kind: .link,
-                                          fullRange: NSRange(location: open,
-                                                             length: closeParen - open + 1),
+                // `![alt](path)` is an image. The `!` belongs to the marker,
+                // so the whole construct is styled as one unit.
+                let isImage = open > start && ns.character(at: open - 1) == 33
+                let markerStart = isImage ? open - 1 : open
+                if titleRange.length > 0 || isImage {
+                    hits.append(InlineHit(kind: isImage ? .image : .link,
+                                          fullRange: NSRange(location: markerStart,
+                                                             length: closeParen - markerStart + 1),
                                           innerRange: titleRange))
                 }
             }
