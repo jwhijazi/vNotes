@@ -75,4 +75,45 @@ enum MarkdownImage {
         let label = isRemote(raw) ? "Remote image" : "Image not found"
         return parts.alt.isEmpty ? label : "\(label): \(parts.alt)"
     }
+
+    // MARK: - Saving a remote picture
+
+    static let saveScheme = "vnotes-image-save"
+
+    /// The click target drawn for a remote picture. Saving is always an
+    /// explicit click; nothing is fetched just by opening the preview.
+    static func saveLink(for remoteURL: URL, alt: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = saveScheme
+        components.host = "save"
+        components.queryItems = [
+            URLQueryItem(name: "url", value: remoteURL.absoluteString),
+            URLQueryItem(name: "alt", value: alt)
+        ]
+        return components.url
+    }
+
+    static func saveRequest(from link: URL) -> (url: URL, alt: String)? {
+        guard link.scheme == saveScheme,
+              let components = URLComponents(url: link, resolvingAgainstBaseURL: false),
+              let remote = components.queryItems?.first(where: { $0.name == "url" })?.value,
+              let url = URL(string: remote),
+              url.scheme?.lowercased() == "https" else { return nil }
+        let alt = components.queryItems?.first(where: { $0.name == "alt" })?.value ?? ""
+        return (url, alt)
+    }
+
+    /// Points every image link for `url` at the newly stored file, leaving
+    /// ordinary links and other images alone.
+    static func replacingRemoteImageLinks(in text: String,
+                                          url: URL,
+                                          with relativePath: String) -> String {
+        let target = NSRegularExpression.escapedPattern(for: url.absoluteString)
+        let pattern = "!\\[([^\\]]*)\\]\\(\\s*\(target)\\s*\\)"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return regex.stringByReplacingMatches(in: text,
+                                              range: range,
+                                              withTemplate: "![$1](\(relativePath))")
+    }
 }

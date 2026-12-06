@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// The app's central store: open notes, autosave, snapshots, global search.
@@ -60,6 +61,10 @@ public final class NoteStore: ObservableObject {
     /// touch the real Trash.
     var trashImage: (URL) throws -> Void = { url in
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    }
+    /// Downloads a remote picture. Tests replace this to stay offline.
+    var fetchRemoteImage: (URL) async throws -> (Data, String?) = { url in
+        try await NoteStore.fetchRemoteImage(url)
     }
 
     /// Broadcast when one window changes the library on disk, so every other
@@ -723,6 +728,160 @@ public final class NoteStore: ObservableObject {
         return true
     }
 
+    /// Asks for an HTTPS image link, downloads it once, and inserts the local
+    /// Markdown line at the caret.
+    public func insertRemoteImage(for document: NoteDocument) {
+        guard document === currentDocument else { return }
+        guard document.fileURL != nil else {
+            statusMessage = "Save the note before adding an image"
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Insert network image"
+        alert.informativeText = "Paste an HTTPS link. The image downloads once and is saved beside the note."
+        alert.addButton(withTitle: "Insert")
+        alert.addButton(withTitle: "Cancel")
+
+        let pasted = NSPasteboard.general.string(forType: .string) ?? ""
+        let field = NSTextField(string: pasted.hasPrefix("https://") ? pasted : "")
+        field.placeholderString = "https://example.com/photo.png"
+        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), url.scheme?.lowercased() == "https" else {
+            errorMessage = RemoteImageError.insecure.localizedDescription
+            return
+        }
+        Task { await insertRemoteImage(url: url, in: document) }
+    }
+
+    /// The network half of Insert Network Image, separate so it can be tested
+    /// without a modal.
+    public func insertRemoteImage(url: URL, in document: NoteDocument) async {
+        guard document === currentDocument,
+              let noteURL = document.fileURL else { return }
+
+        statusMessage = "Downloading image…"
+        do {
+            let name = remoteImageName(url)
+            let asset = try await downloadRemoteImage(url, alt: "", forNoteAt: noteURL)
+            if editor.insertImageMarkdown(alt: name, path: asset.relativePath) {
+                statusMessage = "Image added"
+            }
+        } catch {
+            errorMessage = "Could not add the image: \(error.localizedDescription)"
+        }
+    }
+
+    /// Downloads a remote picture the person clicked, stores it beside the
+    /// note, and rewrites the link to the local file.
+    ///
+    /// Nothing runs until the click. HTTPS only, 8 s, 15 MB, and the bytes
+    /// must decode as an image before anything is written.
+    public func saveRemoteImage(_ remoteURL: URL,
+                                alt: String,
+                                in document: NoteDocument) async {
+        guard document === currentDocument else { return }
+        guard let noteURL = document.fileURL else {
+            statusMessage = "Save the note before adding an image"
+            return
+        }
+        guard remoteURL.scheme?.lowercased() == "https" else {
+            errorMessage = RemoteImageError.insecure.localizedDescription
+            return
+        }
+
+        statusMessage = "Saving image…"
+        do {
+            let asset = try await downloadRemoteImage(remoteURL, alt: alt, forNoteAt: noteURL)
+            let updated = MarkdownImage.replacingRemoteImageLinks(
+                in: document.content,
+                url: remoteURL,
+                with: asset.relativePath
+            )
+            guard updated != document.content else {
+                statusMessage = "The image link changed; nothing was saved"
+                return
+            }
+            document.content = updated
+            contentDidChange(document)
+            statusMessage = "Image saved to the note"
+        } catch {
+            errorMessage = "Could not save the image: \(error.localizedDescription)"
+        }
+    }
+
+    private func downloadRemoteImage(_ remoteURL: URL,
+                                     alt: String,
+                                     forNoteAt noteURL: URL) async throws -> NoteAsset {
+        guard remoteURL.scheme?.lowercased() == "https" else {
+            throw RemoteImageError.insecure
+        }
+        let (data, mimeType) = try await fetchRemoteImage(remoteURL)
+        guard data.count <= 15_000_000 else {
+            throw RemoteImageError.tooLarge
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else {
+            throw RemoteImageError.invalidImage
+        }
+
+        let ext = imageExtension(for: mimeType, url: remoteURL)
+        let cleanAlt = alt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try AttachmentStore.storeImage(
+            data: data,
+            fileExtension: ext,
+            preferredName: cleanAlt.isEmpty ? remoteImageName(remoteURL) : cleanAlt,
+            forNoteAt: noteURL
+        )
+    }
+
+    private func remoteImageName(_ url: URL) -> String {
+        let raw = url.deletingPathExtension().lastPathComponent
+        let decoded = (raw.removingPercentEncoding ?? raw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return decoded.isEmpty ? "Remote image" : decoded
+    }
+
+    private func imageExtension(for mimeType: String?, url: URL) -> String {
+        if let mimeType,
+           let type = UTType(mimeType: mimeType),
+           type.conforms(to: .image),
+           let ext = type.preferredFilenameExtension {
+            return ext
+        }
+        let ext = url.pathExtension.lowercased()
+        return ext.isEmpty ? "png" : ext
+    }
+
+    /// The one network call the image feature makes, and only after a click.
+    nonisolated static func fetchRemoteImage(_ url: URL) async throws -> (Data, String?) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 8
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        guard let finalURL = response.url,
+              finalURL.scheme?.lowercased() == "https" else {
+            throw RemoteImageError.insecure
+        }
+        return (data, response.mimeType)
+    }
+
     /// Pictures in the note's folder that no note in that folder links to.
     ///
     /// The folder is shared only when two note names sanitize to the same
@@ -1267,5 +1426,23 @@ public final class NoteStore: ObservableObject {
     public func delete(_ snapshot: Snapshot) {
         SnapshotStore.delete(snapshot)
         statusMessage = "Version deleted"
+    }
+}
+
+/// Why a clicked remote picture was not saved.
+enum RemoteImageError: LocalizedError {
+    case insecure
+    case tooLarge
+    case invalidImage
+
+    var errorDescription: String? {
+        switch self {
+        case .insecure:
+            return "Only HTTPS images can be saved."
+        case .tooLarge:
+            return "The image is too large (15 MB limit)."
+        case .invalidImage:
+            return "The download is not a valid image."
+        }
     }
 }

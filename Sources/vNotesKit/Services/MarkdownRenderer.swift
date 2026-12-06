@@ -474,6 +474,20 @@ public enum MarkdownRenderer {
                                                 assetBaseURL: assetBaseURL,
                                                 maxWidth: imageMaxWidth) {
                     output.append(fragment)
+                } else if MarkdownImage.isRemote(raw),
+                          let parts = MarkdownImage.parts(in: raw),
+                          let remote = URL(string: parts.path),
+                          let link = MarkdownImage.saveLink(for: remote, alt: parts.alt) {
+                    // A clickable action, so it reads like a link. Nothing is
+                    // fetched until the click.
+                    var actionBase = base
+                    actionBase[.foregroundColor] = linkColor
+                    actionBase[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                    actionBase[.link] = link
+                    output.append(NSAttributedString(
+                        string: MarkdownImage.placeholderText(for: raw),
+                        attributes: actionBase
+                    ))
                 } else {
                     var fallbackBase = base
                     fallbackBase[.foregroundColor] = NSColor.secondaryLabelColor

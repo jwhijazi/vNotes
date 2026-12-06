@@ -15,6 +15,8 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
     /// The note's folder, used to resolve relative image links.
     var assetBaseURL: URL?
     var imageMaxWidth: CGFloat = 640
+    /// Called when the person clicks a remote picture placeholder.
+    var onSaveRemoteImage: ((URL, String) -> Void)?
     /// Follow the newest text when the reader is already at the bottom. The
     /// Assistant panel uses this while an answer streams.
     var sticksToBottom = false
@@ -63,6 +65,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         coordinator.maxContentWidth = maxContentWidth
         coordinator.controller = controller
         coordinator.sticksToBottom = sticksToBottom
+        coordinator.onSaveRemoteImage = onSaveRemoteImage
         textView.onHover = { [weak coordinator] point in
             coordinator?.hover(at: point)
         }
@@ -88,6 +91,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         context.coordinator.maxContentWidth = maxContentWidth
         context.coordinator.controller = controller
         context.coordinator.sticksToBottom = sticksToBottom
+        context.coordinator.onSaveRemoteImage = onSaveRemoteImage
         context.coordinator.update(source: source,
                                    baseFont: baseFont,
                                    linkColor: linkColor,
@@ -120,6 +124,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         weak var controller: EditorController?
         var maxContentWidth: CGFloat?
         var sticksToBottom = false
+        var onSaveRemoteImage: ((URL, String) -> Void)?
 
         private var lastKey: Key?
         private var hoverTimer: Timer?
@@ -449,6 +454,14 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         func textView(_ textView: NSTextView,
                       clickedOnLink link: Any,
                       at charIndex: Int) -> Bool {
+            if let saveURL = link as? URL,
+               saveURL.scheme == MarkdownImage.saveScheme {
+                if let request = MarkdownImage.saveRequest(from: saveURL) {
+                    onSaveRemoteImage?(request.url, request.alt)
+                }
+                return true
+            }
+
             let url: URL?
             if let value = link as? URL {
                 url = value

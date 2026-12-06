@@ -7,6 +7,7 @@ struct MarkdownPreviewView: View {
     @ObservedObject private var themeStore = ThemeStore.shared
     @ObservedObject var document: NoteDocument
     let controller: EditorController
+    let onSaveRemoteImage: (URL, String) -> Void
 
     var body: some View {
         MarkdownPreviewTextView(source: document.content,
@@ -16,7 +17,8 @@ struct MarkdownPreviewView: View {
                                 styleKey: themeStore.accent.rawValue,
                                 controller: controller,
                                 assetBaseURL: document.fileURL?.deletingLastPathComponent(),
-                                imageMaxWidth: contentWidth ?? 640)
+                                imageMaxWidth: contentWidth ?? 640,
+                                onSaveRemoteImage: onSaveRemoteImage)
             .background(Color(nsColor: .textBackgroundColor))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

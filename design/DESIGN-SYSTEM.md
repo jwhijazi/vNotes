@@ -205,15 +205,18 @@ links get an insecure-link message instead.
 | 2048 px | Long-edge cap when a picture is stored. Larger files scale down. |
 | Reading measure | Maximum drawn width in preview and PDF. |
 | `.tertiaryLabelColor` | Image syntax markers in the source editor. |
-| `.secondaryLabelColor` | Alt text in the source editor; missing and remote placeholders in preview. |
+| `.secondaryLabelColor` | Alt text in the source editor; missing-file placeholder in preview. |
+| Accent, underlined | The `Remote image` placeholder: a click-to-save action. |
 | 8 pt radius | HTML export image and placeholder block. |
 | 4–6% label fill | HTML placeholder block only; never accent. |
 
 Rules:
 
 - Pictures are content, never chrome. No accent fill, border, or shadow.
-- Local files only. A missing file shows `Image not found: <alt>`; a remote
-  URL shows `Remote image: <alt>`. Never fetch on open or preview.
+- Local files only. A missing file shows `Image not found: <alt>`. A remote
+  URL shows `Remote image: <alt>` in the link style; clicking it downloads
+  once (HTTPS, 8 s, 15 MB), stores the picture, and rewrites the link. Never
+  fetch on open, on preview, or on scroll.
 - HTML export embeds the bytes as a data URI, so one file travels. PDF uses
   the preview drawing. Plain text keeps the Markdown line.
 - The source editor styles the line as text: muted syntax, secondary alt, no

@@ -305,6 +305,11 @@ public struct AppCommands: Commands {
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(document == nil || store?.isPreviewEnabled == true)
 
+            Button("Insert Network Image…") {
+                if let store, let document { store.insertRemoteImage(for: document) }
+            }
+            .disabled(document == nil || store?.isPreviewEnabled == true)
+
             Button("Clean Up Unused Images…") {
                 if let store, let document { store.cleanUpUnusedImages(for: document) }
             }

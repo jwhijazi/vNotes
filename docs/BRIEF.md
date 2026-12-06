@@ -132,11 +132,13 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Show/Hide Assistant | View, toolbar | ⌥⌘A | Shows the Assistant in place of the Inspector |
 | Insert Table… | Format, editor context menu | ⌃⌘T | Opens the table sheet; right-click inside a table opens Edit Table… |
 | Insert Image… | Format | ⇧⌘I | Copies the picture into `.Note.assets/` beside the note, asks for a description, and inserts `![alt](path)` at the caret. Editing only |
+| Insert Network Image… | Format | — | Asks for an HTTPS image link, downloads it once, stores it beside the note, and inserts the local line at the caret. Editing only |
 | Clean Up Unused Images… | Format | — | Moves pictures the note no longer uses to the Trash, after a confirmation |
 | Show/Hide Sidebar | View | Control-⌘S | System `SidebarCommands` |
 | Show/Hide Inspector | View | Control-⌘I | System `InspectorCommands` |
 | Show/Hide Toolbar | View | ⌥⌘T | System `ToolbarCommands` |
 | Settings… | App | ⌘, | Standard Settings scene |
+| Save Remote Image to Note | Preview | — | Click the `Remote image` placeholder; downloads once, stores it beside the note, rewrites the link. HTTPS only |
 | Add Tag | Inspector | — | Field, Return adds |
 | Remove Tag | Inspector, context | — | Removes one tag |
 | Remove Tag From All Notes | Tags context | — | Confirmation, then removes everywhere |
@@ -268,7 +270,9 @@ stays calm; the content carries the color.
   folder beside the note. They draw at their own size, capped to 2048 px on
   the long edge when stored and to the reading measure when drawn. Local files
   only: a missing file shows `Image not found: <alt>` and a remote URL shows
-  `Remote image: <alt>`. HTML export embeds the file as a data URI.
+  `Remote image: <alt>` as a clickable action. Clicking it downloads the file
+  once, stores it beside the note, and rewrites the link. HTML export embeds
+  the file as a data URI.
 - Hovering an http(s) link for 0.35 s shows a card with the page title,
   description, site, and an Open Link button.
 - Only HTTPS is fetched, with an ephemeral cookie-free session, an 8 s timeout,
@@ -282,8 +286,8 @@ stays calm; the content carries the color.
 - Custom color themes and tinted window, sidebar, or editor backgrounds.
 - Per-tag colors and more than one accent at a time.
 - Cloud sync.
-- Remote image fetching. Pictures are local files next to the note; a remote
-  link renders as text and is never downloaded.
+- Automatic remote image fetching. A remote link renders as text and is
+  fetched only when the person clicks to save it beside the note.
 - Quick capture, menu bar extra, and global shortcuts.
 - Native macOS window tabs; vNotes has its own note tab strip.
 - Changing the Markdown dialect or the library file format.

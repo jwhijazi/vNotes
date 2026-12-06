@@ -16,8 +16,14 @@ struct EditorAreaView: View {
 
             if let document = store.selectedDocument {
                 if store.isPreviewEnabled {
-                    MarkdownPreviewView(document: document, controller: store.editor)
-                        .id(document.id)
+                    MarkdownPreviewView(
+                        document: document,
+                        controller: store.editor,
+                        onSaveRemoteImage: { url, alt in
+                            Task { await store.saveRemoteImage(url, alt: alt, in: document) }
+                        }
+                    )
+                    .id(document.id)
                 } else {
                     TextViewRepresentable(
                         text: Binding(
