@@ -651,8 +651,30 @@ public final class NoteStore: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.image]
         guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+        guard let altText = askForImageDescription(
+            defaultValue: sourceURL.deletingPathExtension().lastPathComponent
+        ) else { return }
 
-        insertImages([.file(sourceURL)], in: document)
+        insertImages([.file(sourceURL)], in: document, altText: altText)
+    }
+
+    /// Asks for a short description. Cancel stops the insert before any file
+    /// is copied into the library.
+    private func askForImageDescription(defaultValue: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = "Describe the image"
+        alert.informativeText = "VoiceOver reads the description. It also appears if the picture goes missing."
+        alert.addButton(withTitle: "Insert")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(string: defaultValue)
+        field.placeholderString = "Image description"
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Stores pictures from the clipboard or a drag, then inserts them as
@@ -660,7 +682,8 @@ public final class NoteStore: ObservableObject {
     @discardableResult
     public func insertImages(_ inputs: [NoteImageInput],
                              in document: NoteDocument,
-                             at index: Int? = nil) -> Bool {
+                             at index: Int? = nil,
+                             altText: String? = nil) -> Bool {
         guard document === currentDocument else { return false }
         guard let noteURL = document.fileURL else {
             statusMessage = "Save the note before adding an image"
@@ -675,12 +698,12 @@ public final class NoteStore: ObservableObject {
                 switch input {
                 case .file(let url):
                     asset = try AttachmentStore.storeImage(at: url, forNoteAt: noteURL)
-                    alt = url.deletingPathExtension().lastPathComponent
+                    alt = altText ?? url.deletingPathExtension().lastPathComponent
                 case .data(let data, let ext):
                     asset = try AttachmentStore.storeImage(data: data,
                                                            fileExtension: ext,
                                                            forNoteAt: noteURL)
-                    alt = "Pasted image"
+                    alt = altText ?? "Pasted image"
                 }
                 // The first picture goes where it was dropped. Later ones
                 // follow at the caret, after the previous line.

@@ -44,6 +44,41 @@ final class ImageInsertTests: XCTestCase {
         XCTAssertTrue(textView.string.contains("Holiday-Photo.png"))
     }
 
+    func testProvidedAltTextIsUsed() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteStore(library: LibraryStore(rootURL: root))
+        store.newNote()
+        let document = try XCTUnwrap(store.currentDocument)
+        let textView = attachEditor(to: store, text: "")
+        let source = root.appendingPathComponent("Photo.png")
+        try makePNGData().write(to: source)
+
+        XCTAssertTrue(store.insertImages([.file(source)],
+                                         in: document,
+                                         altText: "A red bicycle"))
+
+        XCTAssertTrue(textView.string.contains("![A red bicycle]("))
+        XCTAssertFalse(textView.string.contains("![Photo]("))
+    }
+
+    func testEmptyAltTextIsKept() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteStore(library: LibraryStore(rootURL: root))
+        store.newNote()
+        let document = try XCTUnwrap(store.currentDocument)
+        let textView = attachEditor(to: store, text: "")
+
+        XCTAssertTrue(store.insertImages(
+            [.data(try makePNGData(), fileExtension: "png")],
+            in: document,
+            altText: ""
+        ))
+
+        XCTAssertTrue(textView.string.contains("![]("))
+    }
+
     func testInsertingIntoAnotherDocumentIsIgnored() throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
