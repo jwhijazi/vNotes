@@ -213,14 +213,20 @@ links get an insecure-link message instead.
 Rules:
 
 - Pictures are content, never chrome. No accent fill, border, or shadow.
-- Local files only. A missing file shows `Image not found: <alt>`. A remote
-  URL shows `Remote image: <alt>` in the link style; clicking it downloads
-  once (HTTPS, 8 s, 15 MB), stores the picture, and rewrites the link. Never
-  fetch on open, on preview, or on scroll.
-- HTML export embeds the bytes as a data URI, so one file travels. PDF uses
-  the preview drawing. Plain text keeps the Markdown line.
+- Local files only. A missing file shows `Image not found: <alt> — Locate
+  file…` and opens a picker that copies the chosen file beside the note. An
+  unreadable file says `Image can't be opened: <alt>`. A remote URL shows
+  `Remote image: <alt>` in the link style; clicking it downloads once (HTTPS,
+  8 s, 15 MB), stores the picture, and rewrites the link. Never fetch on open,
+  on preview, or on scroll.
+- HTML export embeds local pictures as data URIs. A remote placeholder stays a
+  real link, so a browser can load it if the reader clicks and is online.
 - The source editor styles the line as text: muted syntax, secondary alt, no
   underline, and no inline thumbnail.
+- The preview alt text is the attachment's accessibility description.
+  Right-click a drawn picture for Open Image, Reveal in Finder, and Copy
+  Image. The remote placeholder shows a “Click to save beside the note”
+  tooltip.
 
 ## Tables
 

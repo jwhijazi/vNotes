@@ -73,6 +73,32 @@ final class UnusedImageTests: XCTestCase {
         XCTAssertTrue(store.unusedImageFiles(for: first).isEmpty)
     }
 
+    func testLibraryCleanupFindsUnusedAcrossNotes() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteStore(library: LibraryStore(rootURL: root))
+
+        store.newNote()
+        let first = try XCTUnwrap(store.currentDocument)
+        let firstURL = try XCTUnwrap(first.fileURL)
+        let kept = try storeImage(named: "kept", at: firstURL)
+        first.content = "body\n![kept](\(kept.relativePath))\n"
+        store.save(first)
+
+        store.newNote()
+        let second = try XCTUnwrap(store.currentDocument)
+        let secondURL = try XCTUnwrap(second.fileURL)
+        let dropped = try storeImage(named: "dropped", at: secondURL)
+        second.content = "body\n![dropped](\(dropped.relativePath))\n"
+        store.save(second)
+        second.content = "body"
+        store.save(second)
+
+        let unused = store.unusedImagesInLibrary()
+
+        XCTAssertEqual(unused.map(\.lastPathComponent), ["dropped.png"])
+    }
+
     private func makeRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("vnotes-unused-\(UUID().uuidString)", isDirectory: true)

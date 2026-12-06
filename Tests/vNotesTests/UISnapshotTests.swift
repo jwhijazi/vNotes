@@ -929,6 +929,27 @@ final class UISnapshotTests: XCTestCase {
                          named: "ui-preview-image")
     }
 
+    func testEditorImageSyntaxLightAndDark() throws {
+        let library = try makeLibrary()
+        let noteURL = try XCTUnwrap(library.primary.fileURL)
+        let source = temporaryRoot.appendingPathComponent("editor-photo.png")
+        try snapshotImageData().write(to: source)
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: noteURL)
+        library.primary.content = """
+        # Photo
+
+        A picture line in the source editor.
+
+        ![A blue gradient](\(asset.relativePath))
+
+        After the picture.
+        """
+        library.store.save(library.primary)
+        try captureBoth(contentView(library.store, inspector: false),
+                         size: mainSize,
+                         named: "ui-editor-image")
+    }
+
     // MARK: - Capture helpers
 
     private func snapshotImageData() throws -> Data {

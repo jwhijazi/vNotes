@@ -315,6 +315,11 @@ public struct AppCommands: Commands {
             }
             .disabled(document == nil)
 
+            Button("Clean Up Unused Images in Library…") {
+                store?.cleanUpUnusedImagesInLibrary()
+            }
+            .disabled(store == nil)
+
             Toggle("Monospaced Font", isOn: Binding(
                 get: { Preferences.shared.useMonospacedFont },
                 set: { Preferences.shared.useMonospacedFont = $0 }

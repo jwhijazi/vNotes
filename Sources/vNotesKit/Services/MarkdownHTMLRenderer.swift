@@ -278,9 +278,21 @@ public enum MarkdownHTMLRenderer {
                                                        baseURL: assetBaseURL),
                    let dataURL = MarkdownImage.dataURL(for: fileURL) {
                     output += "<img src=\"\(dataURL)\" alt=\"\(escape(parts.alt))\">"
-                } else {
-                    output += "<span class=\"image-placeholder\">"
+                } else if MarkdownImage.isRemote(raw),
+                          let parts = MarkdownImage.parts(in: raw),
+                          let remote = URL(string: parts.path),
+                          remote.scheme?.lowercased() == "https" {
+                    // The exported page is static, but the link is real. A
+                    // browser may load it if the reader clicks and is online.
+                    output += "<a class=\"image-placeholder\" href=\"\(escape(remote.absoluteString))\">"
                         + escape(MarkdownImage.placeholderText(for: raw))
+                        + "</a>"
+                } else {
+                    let exists = MarkdownImage.localFileExists(raw,
+                                                               baseURL: assetBaseURL)
+                    output += "<span class=\"image-placeholder\">"
+                        + escape(MarkdownImage.placeholderText(for: raw,
+                                                               fileExists: exists))
                         + "</span>"
                 }
             }
@@ -466,6 +478,11 @@ public enum MarkdownHTMLRenderer {
           background: rgba(0, 0, 0, 0.04);
           border-radius: 8px;
           font-size: 0.95em;
+        }
+        a.image-placeholder {
+          color: \(cssColor(linkColor));
+          text-decoration: underline;
+          text-underline-offset: 2px;
         }
         blockquote {
           margin: 1.25em 0;

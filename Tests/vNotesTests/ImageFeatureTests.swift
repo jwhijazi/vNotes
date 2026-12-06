@@ -130,6 +130,35 @@ final class ImageFeatureTests: XCTestCase {
                                                            effectiveRange: nil))
     }
 
+    func testRelinkingAMissingImageCopiesAndCanBeUndone() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteStore(library: LibraryStore(rootURL: root))
+        store.newNote()
+        let document = try XCTUnwrap(store.currentDocument)
+        let missing = "![Missing](.Old.assets/gone.png)"
+        document.content = missing + "\n"
+        store.save(document)
+        let found = try writePNG(named: "Found.png", in: root)
+
+        store.undoManager.beginUndoGrouping()
+        XCTAssertTrue(try store.relinkImage(path: ".Old.assets/gone.png",
+                                            at: found,
+                                            in: document))
+        store.undoManager.endUndoGrouping()
+
+        let noteURL = try XCTUnwrap(document.fileURL)
+        let asset = AttachmentStore.assetsDirectory(forNoteAt: noteURL)
+            .appendingPathComponent("Found.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: asset.path))
+        XCTAssertTrue(document.content.contains("![Missing]("))
+        XCTAssertFalse(document.content.contains(".Old.assets/gone.png"))
+
+        store.undoManager.undo()
+        XCTAssertEqual(document.content, missing + "\n")
+        store.save(document)
+    }
+
     func testMissingPictureShowsAPlaceholderInsteadOfCrashing() throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

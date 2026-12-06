@@ -21,6 +21,9 @@ struct EditorAreaView: View {
                         controller: store.editor,
                         onSaveRemoteImage: { url, alt in
                             Task { await store.saveRemoteImage(url, alt: alt, in: document) }
+                        },
+                        onLocateImage: { path, alt in
+                            store.locateImage(forPath: path, alt: alt, in: document)
                         }
                     )
                     .id(document.id)

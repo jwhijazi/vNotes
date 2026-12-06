@@ -17,6 +17,8 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
     var imageMaxWidth: CGFloat = 640
     /// Called when the person clicks a remote picture placeholder.
     var onSaveRemoteImage: ((URL, String) -> Void)?
+    /// Called when the person clicks a missing picture to choose it again.
+    var onLocateImage: ((String, String) -> Void)?
     /// Follow the newest text when the reader is already at the bottom. The
     /// Assistant panel uses this while an answer streams.
     var sticksToBottom = false
@@ -66,6 +68,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         coordinator.controller = controller
         coordinator.sticksToBottom = sticksToBottom
         coordinator.onSaveRemoteImage = onSaveRemoteImage
+        coordinator.onLocateImage = onLocateImage
         textView.onHover = { [weak coordinator] point in
             coordinator?.hover(at: point)
         }
@@ -92,6 +95,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         context.coordinator.controller = controller
         context.coordinator.sticksToBottom = sticksToBottom
         context.coordinator.onSaveRemoteImage = onSaveRemoteImage
+        context.coordinator.onLocateImage = onLocateImage
         context.coordinator.update(source: source,
                                    baseFont: baseFont,
                                    linkColor: linkColor,
@@ -125,6 +129,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         var maxContentWidth: CGFloat?
         var sticksToBottom = false
         var onSaveRemoteImage: ((URL, String) -> Void)?
+        var onLocateImage: ((String, String) -> Void)?
 
         private var lastKey: Key?
         private var hoverTimer: Timer?
@@ -461,6 +466,13 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
                 }
                 return true
             }
+            if let locateURL = link as? URL,
+               locateURL.scheme == MarkdownImage.locateScheme {
+                if let request = MarkdownImage.locateRequest(from: locateURL) {
+                    onLocateImage?(request.path, request.alt)
+                }
+                return true
+            }
 
             let url: URL?
             if let value = link as? URL {
@@ -522,6 +534,9 @@ final class LinkPreviewTextView: NSTextView {
     }
 
     private var linkTrackingArea: NSTrackingArea?
+    private let imageMenuItemKey = "vNotes.previewImageMenuItem"
+    private var clickedImagePath: String?
+    private var imageToolTipTag: NSView.ToolTipTag?
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
@@ -536,6 +551,106 @@ final class LinkPreviewTextView: NSTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         window?.acceptsMouseMovedEvents = true
+        refreshImageToolTips()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        refreshImageToolTips()
+    }
+
+    // MARK: - Image actions
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        menu.items
+            .filter { $0.representedObject as? String == imageMenuItemKey }
+            .forEach { menu.removeItem($0) }
+        guard let path = imagePath(at: event) else { return menu }
+
+        clickedImagePath = path
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
+        menu.addItem(imageMenuItem("Open Image", action: #selector(openImageFromMenu)))
+        menu.addItem(imageMenuItem("Reveal in Finder", action: #selector(revealImageFromMenu)))
+        menu.addItem(imageMenuItem("Copy Image", action: #selector(copyImageFromMenu)))
+        return menu
+    }
+
+    private func imagePath(at event: NSEvent) -> String? {
+        guard let storage = textStorage, storage.length > 0 else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        let raw = characterIndexForInsertion(at: point)
+        for index in [raw, raw - 1, raw + 1] where index >= 0 && index < storage.length {
+            if let path = storage.attribute(.vNotesImagePath,
+                                            at: index,
+                                            effectiveRange: nil) as? String {
+                return path
+            }
+        }
+        return nil
+    }
+
+    private func imageMenuItem(_ title: String, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = imageMenuItemKey
+        return item
+    }
+
+    @objc private func openImageFromMenu() {
+        guard let clickedImagePath else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: clickedImagePath))
+    }
+
+    @objc private func revealImageFromMenu() {
+        guard let clickedImagePath else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(
+            [URL(fileURLWithPath: clickedImagePath)]
+        )
+    }
+
+    @objc private func copyImageFromMenu() {
+        guard let clickedImagePath,
+              let image = NSImage(contentsOf: URL(fileURLWithPath: clickedImagePath)) else {
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([image])
+    }
+
+    // MARK: - Tooltips
+
+    private func refreshImageToolTips() {
+        guard window != nil else { return }
+        if let imageToolTipTag {
+            removeToolTip(imageToolTipTag)
+        }
+        imageToolTipTag = addToolTip(bounds, owner: self, userData: nil)
+    }
+
+    func view(_ view: NSView,
+              stringForToolTip tag: NSView.ToolTipTag,
+              point: NSPoint,
+              userData data: UnsafeMutableRawPointer?) -> String {
+        guard let storage = textStorage, storage.length > 0 else { return "" }
+        let index = min(max(0, characterIndexForInsertion(at: point)),
+                        storage.length - 1)
+        return toolTipText(at: index)
+    }
+
+    /// A hover hint only for the clickable remote picture placeholder.
+    func toolTipText(at index: Int) -> String {
+        guard let storage = textStorage,
+              index >= 0,
+              index < storage.length,
+              let link = storage.attribute(.link, at: index, effectiveRange: nil) as? URL,
+              link.scheme == MarkdownImage.saveScheme else {
+            return ""
+        }
+        return "Click to save beside the note"
     }
 
     override func updateTrackingAreas() {

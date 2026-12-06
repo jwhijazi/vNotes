@@ -638,6 +638,21 @@ public final class NoteStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + prefs.autosaveDelay, execute: work)
     }
 
+    /// Applies a content change made outside the text view and makes it
+    /// undoable, so Command-Z restores the previous note.
+    private func setDocumentContent(_ newContent: String,
+                                    in document: NoteDocument,
+                                    actionName: String) {
+        let previous = document.content
+        guard previous != newContent else { return }
+        document.content = newContent
+        contentDidChange(document)
+        undoManager.registerUndo(withTarget: self) { store in
+            store.setDocumentContent(previous, in: document, actionName: actionName)
+        }
+        undoManager.setActionName(actionName)
+    }
+
     /// Copies a chosen picture into the note's hidden assets folder and
     /// inserts one Markdown line at the caret.
     public func insertImage(for document: NoteDocument) {
@@ -744,37 +759,87 @@ public final class NoteStore: ObservableObject {
         alert.addButton(withTitle: "Cancel")
 
         let pasted = NSPasteboard.general.string(forType: .string) ?? ""
-        let field = NSTextField(string: pasted.hasPrefix("https://") ? pasted : "")
-        field.placeholderString = "https://example.com/photo.png"
-        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
+        let urlField = NSTextField(string: pasted.hasPrefix("https://") ? pasted : "")
+        urlField.placeholderString = "https://example.com/photo.png"
+        let altField = NSTextField(string: "")
+        altField.placeholderString = "Description (optional)"
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 56))
+        urlField.frame = NSRect(x: 0, y: 32, width: 320, height: 24)
+        altField.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        container.addSubview(urlField)
+        container.addSubview(altField)
+        alert.accessoryView = container
+        alert.window.initialFirstResponder = urlField
 
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: text), url.scheme?.lowercased() == "https" else {
             errorMessage = RemoteImageError.insecure.localizedDescription
             return
         }
-        Task { await insertRemoteImage(url: url, in: document) }
+        let alt = altField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { await insertRemoteImage(url: url, in: document, alt: alt) }
     }
 
     /// The network half of Insert Network Image, separate so it can be tested
     /// without a modal.
-    public func insertRemoteImage(url: URL, in document: NoteDocument) async {
+    public func insertRemoteImage(url: URL,
+                                  in document: NoteDocument,
+                                  alt: String = "") async {
         guard document === currentDocument,
               let noteURL = document.fileURL else { return }
 
         statusMessage = "Downloading image…"
         do {
-            let name = remoteImageName(url)
-            let asset = try await downloadRemoteImage(url, alt: "", forNoteAt: noteURL)
+            let cleanAlt = alt.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = cleanAlt.isEmpty ? remoteImageName(url) : cleanAlt
+            let asset = try await downloadRemoteImage(url, alt: name, forNoteAt: noteURL)
             if editor.insertImageMarkdown(alt: name, path: asset.relativePath) {
                 statusMessage = "Image added"
             }
         } catch {
             errorMessage = "Could not add the image: \(error.localizedDescription)"
         }
+    }
+
+    /// Asks for the file behind a missing picture, copies it beside the note,
+    /// and rewrites the link.
+    public func locateImage(forPath path: String, alt: String, in document: NoteDocument) {
+        guard document === currentDocument, document.fileURL != nil else { return }
+
+        let panel = NSOpenPanel()
+        panel.title = "Locate Image"
+        panel.prompt = "Link"
+        panel.message = "Choose the missing picture. It is copied into the note's folder."
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+
+        do {
+            if try relinkImage(path: path, at: sourceURL, in: document) {
+                statusMessage = "Image linked"
+            } else {
+                statusMessage = "No matching image link"
+            }
+        } catch {
+            errorMessage = "Could not link the image: \(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    func relinkImage(path: String, at sourceURL: URL, in document: NoteDocument) throws -> Bool {
+        guard document === currentDocument,
+              let noteURL = document.fileURL else { return false }
+        let asset = try AttachmentStore.storeImage(at: sourceURL, forNoteAt: noteURL)
+        let updated = MarkdownImage.replacingImageLinks(in: document.content,
+                                                        path: path,
+                                                        with: asset.relativePath)
+        guard updated != document.content else { return false }
+        setDocumentContent(updated, in: document, actionName: "Locate Image")
+        return true
     }
 
     /// Downloads a remote picture the person clicked, stores it beside the
@@ -807,8 +872,7 @@ public final class NoteStore: ObservableObject {
                 statusMessage = "The image link changed; nothing was saved"
                 return
             }
-            document.content = updated
-            contentDidChange(document)
+            setDocumentContent(updated, in: document, actionName: "Save Remote Image")
             statusMessage = "Image saved to the note"
         } catch {
             errorMessage = "Could not save the image: \(error.localizedDescription)"
@@ -915,47 +979,84 @@ public final class NoteStore: ObservableObject {
             statusMessage = "No unused images"
             return
         }
-
-        let alert = NSAlert()
-        alert.messageText = unused.count == 1
-            ? "Remove 1 unused image?"
-            : "Remove \(unused.count) unused images?"
-        alert.informativeText = "They move to the Trash. Images the note still uses stay."
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
-        alert.alertStyle = .warning
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
-        let removed = trashImages(unused, for: document)
+        guard confirmRemoving(unused.count, scope: "from this note") else { return }
+        let removed = trashImages(unused)
         statusMessage = removed == 1
             ? "Removed 1 unused image"
             : "Removed \(removed) unused images"
+    }
+
+    /// Removes every unused picture in the library, after a confirmation.
+    public func cleanUpUnusedImagesInLibrary() {
+        let unused = unusedImagesInLibrary()
+        guard !unused.isEmpty else {
+            statusMessage = "No unused images"
+            return
+        }
+        guard confirmRemoving(unused.count, scope: "from the library") else { return }
+        let removed = trashImages(unused)
+        statusMessage = removed == 1
+            ? "Removed 1 unused image"
+            : "Removed \(removed) unused images"
+    }
+
+    /// Unused pictures across every note in the library, de-duplicated.
+    func unusedImagesInLibrary() -> [URL] {
+        var seen = Set<URL>()
+        var unused: [URL] = []
+        for noteURL in library.noteFiles() {
+            let document: NoteDocument
+            if let open = self.document(for: noteURL) {
+                document = open
+            } else {
+                document = NoteDocument(content: library.readText(at: noteURL),
+                                        fileURL: noteURL)
+            }
+            for url in unusedImageFiles(for: document)
+            where seen.insert(url.standardizedFileURL).inserted {
+                unused.append(url)
+            }
+        }
+        return unused
+    }
+
+    private func confirmRemoving(_ count: Int, scope: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = count == 1
+            ? "Remove 1 unused image \(scope)?"
+            : "Remove \(count) unused images \(scope)?"
+        alert.informativeText = "They move to the Trash. Images a note still uses stay."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// Silent cleanup for tab close and quit, when undo is gone anyway.
     private func sweepUnusedImages(for document: NoteDocument) {
         let unused = unusedImageFiles(for: document)
         guard !unused.isEmpty else { return }
-        _ = trashImages(unused, for: document)
+        _ = trashImages(unused)
     }
 
     @discardableResult
-    private func trashImages(_ urls: [URL], for document: NoteDocument) -> Int {
+    private func trashImages(_ urls: [URL]) -> Int {
         var removed = 0
+        var directories = Set<URL>()
         for url in urls {
             do {
                 try trashImage(url)
                 removed += 1
+                directories.insert(url.deletingLastPathComponent())
             } catch {
                 errorMessage = "Could not remove an unused image: \(error.localizedDescription)"
             }
         }
-        guard removed > 0, let noteURL = document.fileURL else { return removed }
-
-        let directory = AttachmentStore.assetsDirectory(forNoteAt: noteURL)
-        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        if remaining.isEmpty {
-            try? FileManager.default.removeItem(at: directory)
+        for directory in directories {
+            let remaining = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            if remaining.isEmpty {
+                try? FileManager.default.removeItem(at: directory)
+            }
         }
         return removed
     }

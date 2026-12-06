@@ -8,6 +8,7 @@ struct MarkdownPreviewView: View {
     @ObservedObject var document: NoteDocument
     let controller: EditorController
     let onSaveRemoteImage: (URL, String) -> Void
+    let onLocateImage: (String, String) -> Void
 
     var body: some View {
         MarkdownPreviewTextView(source: document.content,
@@ -18,7 +19,8 @@ struct MarkdownPreviewView: View {
                                 controller: controller,
                                 assetBaseURL: document.fileURL?.deletingLastPathComponent(),
                                 imageMaxWidth: contentWidth ?? 640,
-                                onSaveRemoteImage: onSaveRemoteImage)
+                                onSaveRemoteImage: onSaveRemoteImage,
+                                onLocateImage: onLocateImage)
             .background(Color(nsColor: .textBackgroundColor))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

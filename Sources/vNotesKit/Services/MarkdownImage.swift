@@ -70,10 +70,52 @@ enum MarkdownImage {
 
     /// Plain text for a picture that cannot be drawn. The alt text is kept so
     /// the note still reads and VoiceOver still says what the picture was.
-    static func placeholderText(for raw: String) -> String {
+    static func placeholderText(for raw: String, fileExists: Bool = false) -> String {
         guard let parts = parts(in: raw) else { return raw }
-        let label = isRemote(raw) ? "Remote image" : "Image not found"
+        let label: String
+        if isRemote(raw) {
+            label = "Remote image"
+        } else if fileExists {
+            label = "Image can't be opened"
+        } else {
+            label = "Image not found"
+        }
         return parts.alt.isEmpty ? label : "\(label): \(parts.alt)"
+    }
+
+    /// True when the local file the link names is on disk. Remote links always
+    /// return false.
+    static func localFileExists(_ raw: String, baseURL: URL?) -> Bool {
+        guard let parts = parts(in: raw),
+              !isRemote(raw),
+              let fileURL = fileURL(path: parts.path, baseURL: baseURL) else {
+            return false
+        }
+        return FileManager.default.fileExists(atPath: fileURL.path)
+    }
+
+    // MARK: - Relinking a missing picture
+
+    static let locateScheme = "vnotes-image-locate"
+
+    static func locateLink(path: String, alt: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = locateScheme
+        components.host = "locate"
+        components.queryItems = [
+            URLQueryItem(name: "path", value: path),
+            URLQueryItem(name: "alt", value: alt)
+        ]
+        return components.url
+    }
+
+    static func locateRequest(from link: URL) -> (path: String, alt: String)? {
+        guard link.scheme == locateScheme,
+              let components = URLComponents(url: link, resolvingAgainstBaseURL: false),
+              let path = components.queryItems?.first(where: { $0.name == "path" })?.value,
+              !path.isEmpty else { return nil }
+        let alt = components.queryItems?.first(where: { $0.name == "alt" })?.value ?? ""
+        return (path, alt)
     }
 
     // MARK: - Saving a remote picture
@@ -108,7 +150,18 @@ enum MarkdownImage {
     static func replacingRemoteImageLinks(in text: String,
                                           url: URL,
                                           with relativePath: String) -> String {
-        let target = NSRegularExpression.escapedPattern(for: url.absoluteString)
+        replacingImageLinks(in: text,
+                            path: url.absoluteString,
+                            with: relativePath)
+    }
+
+    /// General form used by relinking: every image whose link text is exactly
+    /// `path` moves to `relativePath`. Ordinary links stay unchanged.
+    static func replacingImageLinks(in text: String,
+                                    path: String,
+                                    with relativePath: String) -> String {
+        guard !path.isEmpty else { return text }
+        let target = NSRegularExpression.escapedPattern(for: path)
         let pattern = "!\\[([^\\]]*)\\]\\(\\s*\(target)\\s*\\)"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
@@ -116,4 +169,9 @@ enum MarkdownImage {
                                               range: range,
                                               withTemplate: "![$1](\(relativePath))")
     }
+}
+
+extension NSAttributedString.Key {
+    /// The local file behind a drawn picture, for preview menu actions.
+    static let vNotesImagePath = NSAttributedString.Key("vNotes.imagePath")
 }

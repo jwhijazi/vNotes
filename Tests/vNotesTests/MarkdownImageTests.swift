@@ -33,6 +33,26 @@ final class MarkdownImageTests: XCTestCase {
         XCTAssertGreaterThan(attachment.bounds.height, 0)
     }
 
+    func testImageCarriesAltForVoiceOverAndPreviewMenu() throws {
+        let note = root.appendingPathComponent("Note.md")
+        try "".write(to: note, atomically: true, encoding: .utf8)
+        let source = try makePNG(named: "Photo.png")
+        let asset = try AttachmentStore.storeImage(at: source, forNoteAt: note)
+
+        let rendered = MarkdownRenderer.render("![A photo](\(asset.relativePath))",
+                                               baseFont: .systemFont(ofSize: 13),
+                                               assetBaseURL: root)
+
+        let attachment = try XCTUnwrap(
+            rendered.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment
+        )
+        XCTAssertEqual(attachment.image?.accessibilityDescription, "A photo")
+        let path = rendered.attribute(.vNotesImagePath,
+                                     at: 0,
+                                     effectiveRange: nil) as? String
+        XCTAssertEqual(path, asset.url.path)
+    }
+
     func testLargeImageIsScaledToMaxWidth() throws {
         let note = root.appendingPathComponent("Note.md")
         try "".write(to: note, atomically: true, encoding: .utf8)
@@ -48,6 +68,38 @@ final class MarkdownImageTests: XCTestCase {
         let attachment = try XCTUnwrap(value as? NSTextAttachment)
         XCTAssertEqual(attachment.bounds.width, 400, accuracy: 0.5)
         XCTAssertEqual(attachment.bounds.height, 100, accuracy: 0.5)
+    }
+
+    func testMissingImageOffersLocateLink() throws {
+        let source = "![Gone](.Note.assets/gone.png)"
+        let rendered = MarkdownRenderer.render(source,
+                                               baseFont: .systemFont(ofSize: 13),
+                                               assetBaseURL: root)
+
+        XCTAssertTrue(rendered.string.contains("Image not found: Gone"))
+        XCTAssertTrue(rendered.string.contains("Locate file…"))
+        let link = try XCTUnwrap(rendered.attribute(.link,
+                                                    at: 0,
+                                                    effectiveRange: nil) as? URL)
+        XCTAssertEqual(link.scheme, MarkdownImage.locateScheme)
+        let request = try XCTUnwrap(MarkdownImage.locateRequest(from: link))
+        XCTAssertEqual(request.path, ".Note.assets/gone.png")
+        XCTAssertEqual(request.alt, "Gone")
+    }
+
+    func testUnreadableImageSaysItCannotOpen() throws {
+        let note = root.appendingPathComponent("Note.md")
+        try "".write(to: note, atomically: true, encoding: .utf8)
+        let bad = root.appendingPathComponent("bad.png")
+        try Data("not an image".utf8).write(to: bad)
+        let asset = try AttachmentStore.storeImage(at: bad, forNoteAt: note)
+
+        let rendered = MarkdownRenderer.render("![Broken](\(asset.relativePath))",
+                                               baseFont: .systemFont(ofSize: 13),
+                                               assetBaseURL: root)
+
+        XCTAssertTrue(rendered.string.contains("Image can't be opened: Broken"))
+        XCTAssertNil(rendered.attribute(.link, at: 0, effectiveRange: nil))
     }
 
     func testMissingImageFallsBackToAltText() {

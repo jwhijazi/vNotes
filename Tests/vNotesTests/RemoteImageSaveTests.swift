@@ -50,6 +50,62 @@ final class RemoteImageSaveTests: XCTestCase {
         XCTAssertNotNil(store.errorMessage)
     }
 
+    func testNetworkInsertUsesTheDescription() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteStore(library: LibraryStore(rootURL: root))
+        store.newNote()
+        let document = try XCTUnwrap(store.currentDocument)
+        let textView = attachEditor(to: store)
+        let png = try makePNGData()
+        store.fetchRemoteImage = { _ in (png, "image/png") }
+
+        await store.insertRemoteImage(url: URL(string: "https://example.com/a.png")!,
+                                      in: document,
+                                      alt: "Blue sky")
+
+        let noteURL = try XCTUnwrap(document.fileURL)
+        let asset = AttachmentStore.assetsDirectory(forNoteAt: noteURL)
+            .appendingPathComponent("Blue-sky.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: asset.path))
+        XCTAssertTrue(textView.string.contains("![Blue sky]("))
+    }
+
+    func testRemoteSaveCanBeUndone() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteStore(library: LibraryStore(rootURL: root))
+        store.newNote()
+        let document = try XCTUnwrap(store.currentDocument)
+        let original = "![Remote](\(remoteURL.absoluteString))\n"
+        document.content = original
+        store.save(document)
+        let png = try makePNGData()
+        store.fetchRemoteImage = { _ in (png, "image/png") }
+
+        store.undoManager.beginUndoGrouping()
+        await store.saveRemoteImage(remoteURL, alt: "Remote", in: document)
+        store.undoManager.endUndoGrouping()
+
+        XCTAssertFalse(document.content.contains("https://example.com"))
+        XCTAssertTrue(store.undoManager.canUndo)
+        store.undoManager.undo()
+        XCTAssertEqual(document.content, original)
+        store.undoManager.redo()
+        XCTAssertFalse(document.content.contains("https://example.com"))
+        store.save(document)
+    }
+
+    func testRemotePlaceholderHasAHoverHint() {
+        let textView = LinkPreviewTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+        let rendered = MarkdownRenderer.render("![Remote](\(remoteURL.absoluteString))",
+                                               baseFont: .systemFont(ofSize: 13))
+        textView.textStorage?.setAttributedString(rendered)
+
+        XCTAssertEqual(textView.toolTipText(at: 0),
+                       "Click to save beside the note")
+    }
+
     func testSaveStoresTheFileAndRewritesTheLink() async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

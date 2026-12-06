@@ -489,12 +489,26 @@ public enum MarkdownRenderer {
                         attributes: actionBase
                     ))
                 } else {
+                    let exists = MarkdownImage.localFileExists(raw, baseURL: assetBaseURL)
+                    let text = MarkdownImage.placeholderText(for: raw, fileExists: exists)
                     var fallbackBase = base
                     fallbackBase[.foregroundColor] = NSColor.secondaryLabelColor
-                    output.append(NSAttributedString(
-                        string: MarkdownImage.placeholderText(for: raw),
-                        attributes: fallbackBase
-                    ))
+                    if !exists,
+                       let parts = MarkdownImage.parts(in: raw),
+                       let link = MarkdownImage.locateLink(path: parts.path,
+                                                           alt: parts.alt) {
+                        // A missing local file is actionable: pick it again.
+                        fallbackBase[.foregroundColor] = linkColor
+                        fallbackBase[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                        fallbackBase[.link] = link
+                        output.append(NSAttributedString(
+                            string: text + " — Locate file…",
+                            attributes: fallbackBase
+                        ))
+                    } else {
+                        output.append(NSAttributedString(string: text,
+                                                         attributes: fallbackBase))
+                    }
                 }
             }
 
@@ -596,6 +610,12 @@ public enum MarkdownRenderer {
 
         let fragment = NSMutableAttributedString(attachment: attachment)
         fragment.addAttributes(base, range: NSRange(location: 0, length: fragment.length))
+        // VoiceOver should say what the picture is, and the preview menu needs
+        // the file behind it.
+        image.accessibilityDescription = parts.alt.isEmpty ? nil : parts.alt
+        fragment.addAttribute(.vNotesImagePath,
+                              value: fileURL.path,
+                              range: NSRange(location: 0, length: fragment.length))
         return fragment
     }
 
