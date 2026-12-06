@@ -56,6 +56,11 @@ public final class NoteStore: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var isApplyingRemoteLibraryChange = false
     private let prefs = Preferences.shared
+    /// Moves an unused picture to the Trash. Tests replace this so they never
+    /// touch the real Trash.
+    var trashImage: (URL) throws -> Void = { url in
+        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    }
 
     /// Broadcast when one window changes the library on disk, so every other
     /// window refreshes its sidebar.
@@ -86,6 +91,17 @@ public final class NoteStore: ObservableObject {
                 self.isApplyingRemoteLibraryChange = true
                 self.libraryRevision += 1
                 self.isApplyingRemoteLibraryChange = false
+            }
+            .store(in: &cancellables)
+
+        // A quit is the last safe moment to remove pictures the note no
+        // longer uses: the undo stack is going away with the process.
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                for document in self.openDocuments {
+                    self.sweepUnusedImages(for: document)
+                }
             }
             .store(in: &cancellables)
 
@@ -359,6 +375,7 @@ public final class NoteStore: ObservableObject {
         }
         autosaveTasks[id]?.cancel()
         autosaveTasks[id] = nil
+        sweepUnusedImages(for: document)
         openDocuments.remove(at: index)
 
         if currentDocument === document {
@@ -390,6 +407,7 @@ public final class NoteStore: ObservableObject {
             }
             autosaveTasks[document.id]?.cancel()
             autosaveTasks[document.id] = nil
+            sweepUnusedImages(for: document)
         }
         openDocuments = [keep]
         currentDocument = keep
@@ -680,6 +698,84 @@ public final class NoteStore: ObservableObject {
         guard inserted > 0 else { return false }
         statusMessage = inserted == 1 ? "Image added" : "Added \(inserted) images"
         return true
+    }
+
+    /// Pictures in the note's folder that no note in that folder links to.
+    ///
+    /// The folder is shared only when two note names sanitize to the same
+    /// string, so every note in the directory counts as a reference.
+    func unusedImageFiles(for document: NoteDocument) -> [URL] {
+        guard let noteURL = document.fileURL else { return [] }
+        let files = AttachmentStore.assetFiles(forNoteAt: noteURL)
+        guard !files.isEmpty else { return [] }
+
+        let folderName = AttachmentStore.assetsDirectory(forNoteAt: noteURL).lastPathComponent
+        let directory = noteURL.deletingLastPathComponent()
+        var references = document.content
+        for url in library.notes(in: directory)
+        where url.standardizedFileURL != noteURL.standardizedFileURL {
+            if let open = self.document(for: url) {
+                references += "\n" + open.content
+            } else {
+                references += "\n" + library.readText(at: url)
+            }
+        }
+        return files.filter { url in
+            !references.contains("\(folderName)/\(url.lastPathComponent)")
+        }
+    }
+
+    /// Removes pictures the note no longer uses, after a confirmation.
+    public func cleanUpUnusedImages(for document: NoteDocument) {
+        guard document === currentDocument else { return }
+        let unused = unusedImageFiles(for: document)
+        guard !unused.isEmpty else {
+            statusMessage = "No unused images"
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = unused.count == 1
+            ? "Remove 1 unused image?"
+            : "Remove \(unused.count) unused images?"
+        alert.informativeText = "They move to the Trash. Images the note still uses stay."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let removed = trashImages(unused, for: document)
+        statusMessage = removed == 1
+            ? "Removed 1 unused image"
+            : "Removed \(removed) unused images"
+    }
+
+    /// Silent cleanup for tab close and quit, when undo is gone anyway.
+    private func sweepUnusedImages(for document: NoteDocument) {
+        let unused = unusedImageFiles(for: document)
+        guard !unused.isEmpty else { return }
+        _ = trashImages(unused, for: document)
+    }
+
+    @discardableResult
+    private func trashImages(_ urls: [URL], for document: NoteDocument) -> Int {
+        var removed = 0
+        for url in urls {
+            do {
+                try trashImage(url)
+                removed += 1
+            } catch {
+                errorMessage = "Could not remove an unused image: \(error.localizedDescription)"
+            }
+        }
+        guard removed > 0, let noteURL = document.fileURL else { return removed }
+
+        let directory = AttachmentStore.assetsDirectory(forNoteAt: noteURL)
+        let remaining = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        if remaining.isEmpty {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        return removed
     }
 
     // MARK: - Search

@@ -305,6 +305,11 @@ public struct AppCommands: Commands {
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(document == nil || store?.isPreviewEnabled == true)
 
+            Button("Clean Up Unused Images…") {
+                if let store, let document { store.cleanUpUnusedImages(for: document) }
+            }
+            .disabled(document == nil)
+
             Toggle("Monospaced Font", isOn: Binding(
                 get: { Preferences.shared.useMonospacedFont },
                 set: { Preferences.shared.useMonospacedFont = $0 }

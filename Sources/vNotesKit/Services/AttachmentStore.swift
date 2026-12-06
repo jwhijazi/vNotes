@@ -100,6 +100,19 @@ public enum AttachmentStore {
                   relativePath: "\(directory.lastPathComponent)/\(url.lastPathComponent)")
     }
 
+    /// The picture files currently in a note's assets folder.
+    public static func assetFiles(forNoteAt noteURL: URL) -> [URL] {
+        let directory = assetsDirectory(forNoteAt: noteURL)
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return entries.filter { url in
+            (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
+    }
+
     /// Moves the assets folder when its note moves to a new folder or name.
     /// Returns old-to-new file names only when two folders had to be merged.
     @discardableResult
