@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// A picture copied into the library beside its note.
 public struct NoteAsset: Sendable, Equatable {
@@ -20,6 +22,9 @@ public struct NoteAsset: Sendable, Equatable {
 /// skips hidden files, so it never shows up as a note folder.
 public enum AttachmentStore {
     public static let folderSuffix = ".assets"
+    /// The longest edge a stored picture keeps. Larger pictures are scaled
+    /// down once, on the way in, so the preview never decodes a 50 MP photo.
+    public static let maxPixelDimension = 2048
 
     public static func assetsDirectory(forNoteAt noteURL: URL) -> URL {
         let stem = noteURL.deletingPathExtension().lastPathComponent
@@ -29,7 +34,8 @@ public enum AttachmentStore {
     }
 
     /// Copies `sourceURL` into the note's assets folder and returns the path
-    /// to write into Markdown. Existing files are never overwritten.
+    /// to write into Markdown. Large pictures are scaled down; existing files
+    /// are never overwritten.
     @discardableResult
     public static func storeImage(at sourceURL: URL,
                                   forNoteAt noteURL: URL) throws -> NoteAsset {
@@ -38,13 +44,23 @@ public enum AttachmentStore {
             ? "png"
             : sourceURL.pathExtension.lowercased()
         let base = safeName(sourceURL.deletingPathExtension().lastPathComponent)
+
+        if let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+           let prepared = preparedImage(from: source, originalExtension: ext) {
+            let destination = try allocateDestination(in: directory,
+                                                      base: base,
+                                                      ext: prepared.ext)
+            try prepared.data.write(to: destination, options: .atomic)
+            return asset(at: destination, in: directory)
+        }
+
         let destination = try allocateDestination(in: directory, base: base, ext: ext)
         try FileManager.default.copyItem(at: sourceURL, to: destination)
         return asset(at: destination, in: directory)
     }
 
     /// Writes image bytes, such as a pasted screenshot, into the note's
-    /// assets folder.
+    /// assets folder. Large pictures are scaled down on the way in.
     @discardableResult
     public static func storeImage(data: Data,
                                   fileExtension: String = "png",
@@ -53,9 +69,68 @@ public enum AttachmentStore {
         let directory = assetsDirectory(forNoteAt: noteURL)
         let ext = fileExtension.isEmpty ? "png" : fileExtension.lowercased()
         let base = safeName(preferredName)
+
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let prepared = preparedImage(from: source, originalExtension: ext) {
+            let destination = try allocateDestination(in: directory,
+                                                      base: base,
+                                                      ext: prepared.ext)
+            try prepared.data.write(to: destination, options: .atomic)
+            return asset(at: destination, in: directory)
+        }
+
         let destination = try allocateDestination(in: directory, base: base, ext: ext)
         try data.write(to: destination, options: .atomic)
         return asset(at: destination, in: directory)
+    }
+
+    /// Returns scaled bytes when the picture is larger than the cap, or nil
+    /// when the original can be stored unchanged.
+    ///
+    /// Animated images and formats ImageIO cannot re-encode are left alone:
+    /// losing an animation is worse than storing a large file.
+    private static func preparedImage(from source: CGImageSource,
+                                      originalExtension ext: String) -> (data: Data, ext: String)? {
+        guard CGImageSourceGetCount(source) <= 1 else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+            as? [CFString: Any]
+        let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        guard max(width, height) > maxPixelDimension else { return nil }
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelDimension
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(
+            source, 0, options as CFDictionary
+        ) else { return nil }
+
+        let outputExtension: String
+        let type: UTType
+        switch ext {
+        case "png":
+            outputExtension = "png"
+            type = .png
+        case "jpg", "jpeg", "heic", "heif":
+            outputExtension = "jpg"
+            type = .jpeg
+        default:
+            return nil
+        }
+
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data, type.identifier as CFString, 1, nil
+        ) else { return nil }
+        let propertiesOut: [CFString: Any] = outputExtension == "jpg"
+            ? [kCGImageDestinationLossyCompressionQuality: 0.85]
+            : [:]
+        CGImageDestinationAddImage(destination, thumbnail,
+                                   propertiesOut as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return (data as Data, outputExtension)
     }
 
     /// A file name that is safe inside a Markdown link: no spaces, no slashes,
