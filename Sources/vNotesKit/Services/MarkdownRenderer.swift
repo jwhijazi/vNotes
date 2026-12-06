@@ -477,7 +477,7 @@ public enum MarkdownRenderer {
                 } else {
                     var fallbackBase = base
                     fallbackBase[.foregroundColor] = NSColor.secondaryLabelColor
-                    let alt = imageParts(raw)?.alt ?? raw
+                    let alt = MarkdownImage.parts(in: raw)?.alt ?? raw
                     output.append(NSAttributedString(string: alt.isEmpty ? raw : alt,
                                                      attributes: fallbackBase))
                 }
@@ -562,38 +562,12 @@ public enum MarkdownRenderer {
 
     // MARK: - Images
 
-    private static func imageParts(_ raw: String) -> (alt: String, path: String)? {
-        guard raw.hasPrefix("!["),
-              let close = raw.range(of: "]("),
-              raw.hasSuffix(")") else { return nil }
-        let altStart = raw.index(raw.startIndex, offsetBy: 2)
-        let alt = String(raw[altStart..<close.lowerBound])
-        let path = String(raw[close.upperBound..<raw.index(before: raw.endIndex)])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return nil }
-        return (alt, path)
-    }
-
-    /// Local files only. A remote URL is left as text so a note open offline
-    /// never makes a network request.
-    private static func imageFileURL(path: String, baseURL: URL?) -> URL? {
-        let decoded = path.removingPercentEncoding ?? path
-        if let url = URL(string: path), let scheme = url.scheme?.lowercased() {
-            return scheme == "file" ? url : nil
-        }
-        if decoded.hasPrefix("/") {
-            return URL(fileURLWithPath: decoded)
-        }
-        guard let baseURL else { return nil }
-        return baseURL.appendingPathComponent(decoded)
-    }
-
     private static func imageFragment(_ raw: String,
                                       base: [NSAttributedString.Key: Any],
                                       assetBaseURL: URL?,
                                       maxWidth: CGFloat) -> NSAttributedString? {
-        guard let parts = imageParts(raw),
-              let fileURL = imageFileURL(path: parts.path, baseURL: assetBaseURL),
+        guard let parts = MarkdownImage.parts(in: raw),
+              let fileURL = MarkdownImage.fileURL(path: parts.path, baseURL: assetBaseURL),
               let image = NSImage(contentsOf: fileURL),
               image.size.width > 0,
               image.size.height > 0 else { return nil }

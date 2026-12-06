@@ -116,7 +116,8 @@ public enum NoteExporter {
                                                    title: title,
                                                    baseFont: style.baseFont,
                                                    contentWidth: style.contentWidth,
-                                                   linkColor: style.linkColor)
+                                                   linkColor: style.linkColor,
+                                                   assetBaseURL: assetBaseURL)
             try html.write(to: url, atomically: true, encoding: .utf8)
         case .pdf:
             try writePDF(content: content,

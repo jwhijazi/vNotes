@@ -13,7 +13,8 @@ public enum MarkdownHTMLRenderer {
                               title: String,
                               baseFont: NSFont,
                               contentWidth: CGFloat?,
-                              linkColor: NSColor = .linkColor) -> String {
+                              linkColor: NSColor = .linkColor,
+                              assetBaseURL: URL? = nil) -> String {
         let documentTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? NoteTitle.title(in: source, fallback: "Note")
             : title
@@ -31,7 +32,7 @@ public enum MarkdownHTMLRenderer {
         </head>
         <body>
         <main>
-        \(bodyHTML(source))
+        \(bodyHTML(source, assetBaseURL: assetBaseURL))
         </main>
         </body>
         </html>
@@ -45,7 +46,7 @@ public enum MarkdownHTMLRenderer {
         let ordered: Bool
     }
 
-    private static func bodyHTML(_ source: String) -> String {
+    private static func bodyHTML(_ source: String, assetBaseURL: URL?) -> String {
         let lines = source.components(separatedBy: "\n")
         var blocks: [String] = []
         var index = 0
@@ -76,7 +77,7 @@ public enum MarkdownHTMLRenderer {
             }
 
             if let parsed = MarkdownTable.table(in: lines, startingAt: index) {
-                blocks.append(tableHTML(parsed.table))
+                blocks.append(tableHTML(parsed.table, assetBaseURL: assetBaseURL))
                 index += parsed.lineCount
                 continue
             }
@@ -86,7 +87,7 @@ public enum MarkdownHTMLRenderer {
                 let text = String(trimmed.dropFirst(hashes))
                     .trimmingCharacters(in: .whitespaces)
                 let level = min(hashes, 6)
-                blocks.append("<h\(level)>\(inlineHTML(text))</h\(level)>")
+                blocks.append("<h\(level)>\(inlineHTML(text, assetBaseURL: assetBaseURL))</h\(level)>")
                 index += 1
                 continue
             }
@@ -106,7 +107,8 @@ public enum MarkdownHTMLRenderer {
                         .trimmingCharacters(in: .whitespaces))
                     index += 1
                 }
-                let quote = inlineHTML(quoteLines.joined(separator: "\n"))
+                let quote = inlineHTML(quoteLines.joined(separator: "\n"),
+                                       assetBaseURL: assetBaseURL)
                     .replacingOccurrences(of: "\n", with: "<br>\n")
                 blocks.append("<blockquote>\n<p>\(quote)</p>\n</blockquote>")
                 continue
@@ -126,7 +128,7 @@ public enum MarkdownHTMLRenderer {
                 }
                 index = cursor
                 let tag = ordered ? "ol" : "ul"
-                let entries = items.map { "<li>\(inlineHTML($0.text))</li>" }
+                let entries = items.map { "<li>\(inlineHTML($0.text, assetBaseURL: assetBaseURL))</li>" }
                     .joined(separator: "\n")
                 blocks.append("<\(tag)>\n\(entries)\n</\(tag)>")
                 continue
@@ -144,7 +146,8 @@ public enum MarkdownHTMLRenderer {
                 paragraph.append(lines[index])
                 index += 1
             }
-            let text = inlineHTML(paragraph.joined(separator: "\n"))
+            let text = inlineHTML(paragraph.joined(separator: "\n"),
+                                  assetBaseURL: assetBaseURL)
                 .replacingOccurrences(of: "\n", with: "<br>\n")
             blocks.append("<p>\(text)</p>")
         }
@@ -169,9 +172,9 @@ public enum MarkdownHTMLRenderer {
         """
     }
 
-    private static func tableHTML(_ table: MarkdownTable) -> String {
+    private static func tableHTML(_ table: MarkdownTable, assetBaseURL: URL?) -> String {
         func cell(_ text: String, tag: String, alignment: MarkdownTable.Alignment) -> String {
-            "<\(tag) class=\"align-\(alignmentClass(alignment))\">\(inlineHTML(text))</\(tag)>"
+            "<\(tag) class=\"align-\(alignmentClass(alignment))\">\(inlineHTML(text, assetBaseURL: assetBaseURL))</\(tag)>"
         }
 
         let header = (0..<table.columnCount).map {
@@ -228,7 +231,7 @@ public enum MarkdownHTMLRenderer {
     // MARK: - Inline
 
     private enum Marker: Int {
-        case code, bold, strike, link, italic
+        case code, bold, strike, link, italic, image
     }
 
     private struct MarkerHit {
@@ -238,7 +241,7 @@ public enum MarkdownHTMLRenderer {
         var end: Int { location + length }
     }
 
-    private static func inlineHTML(_ text: String) -> String {
+    private static func inlineHTML(_ text: String, assetBaseURL: URL?) -> String {
         let ns = text as NSString
         var cursor = 0
         var output = ""
@@ -254,17 +257,29 @@ public enum MarkdownHTMLRenderer {
                 let code = String(inner.dropFirst().dropLast())
                 output += "<code>\(escape(code))</code>"
             case .bold:
-                output += "<strong>\(inlineHTML(String(inner.dropFirst(2).dropLast(2))))</strong>"
+                output += "<strong>\(inlineHTML(String(inner.dropFirst(2).dropLast(2)), assetBaseURL: assetBaseURL))</strong>"
             case .strike:
-                output += "<del>\(inlineHTML(String(inner.dropFirst(2).dropLast(2))))</del>"
+                output += "<del>\(inlineHTML(String(inner.dropFirst(2).dropLast(2)), assetBaseURL: assetBaseURL))</del>"
             case .italic:
-                output += "<em>\(inlineHTML(String(inner.dropFirst().dropLast())))</em>"
+                output += "<em>\(inlineHTML(String(inner.dropFirst().dropLast()), assetBaseURL: assetBaseURL))</em>"
             case .link:
                 let raw = String(inner)
                 if let title = linkTitle(in: raw), let url = linkURL(in: raw) {
                     output += "<a href=\"\(escape(url.absoluteString))\">\(escape(title))</a>"
                 } else if let title = linkTitle(in: raw) {
                     output += escape(title)
+                } else {
+                    output += escape(raw)
+                }
+            case .image:
+                let raw = String(inner)
+                if let parts = MarkdownImage.parts(in: raw),
+                   let fileURL = MarkdownImage.fileURL(path: parts.path,
+                                                       baseURL: assetBaseURL),
+                   let dataURL = MarkdownImage.dataURL(for: fileURL) {
+                    output += "<img src=\"\(dataURL)\" alt=\"\(escape(parts.alt))\">"
+                } else if let parts = MarkdownImage.parts(in: raw) {
+                    output += escape(parts.alt.isEmpty ? raw : parts.alt)
                 } else {
                     output += escape(raw)
                 }
@@ -329,9 +344,13 @@ public enum MarkdownHTMLRenderer {
             if parenStart < ns.length, ns.character(at: parenStart) == 40,
                let end = find(")", in: NSRange(location: parenStart + 1,
                                                length: ns.length - parenStart - 1)) {
-                candidates.append(MarkerHit(marker: .link,
-                                            location: open.location,
-                                            length: end.upperBound - open.location))
+                let isImage = open.location > from
+                    && ns.character(at: open.location - 1) == 33
+                let marker: Marker = isImage ? .image : .link
+                let location = isImage ? open.location - 1 : open.location
+                candidates.append(MarkerHit(marker: marker,
+                                            location: location,
+                                            length: end.upperBound - location))
             }
         }
 
@@ -431,6 +450,13 @@ public enum MarkdownHTMLRenderer {
           color: \(cssColor(linkColor));
           text-decoration: underline;
           text-underline-offset: 2px;
+        }
+        img {
+          display: block;
+          max-width: 100%;
+          height: auto;
+          margin: 1.25em 0;
+          border-radius: 8px;
         }
         blockquote {
           margin: 1.25em 0;
