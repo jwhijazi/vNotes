@@ -20,6 +20,7 @@ enum AssistantNotePhase: Equatable {
 struct AssistantNoteSheet: View {
     @ObservedObject private var store: NoteStore
     @ObservedObject private var providers: AssistantProviderStore
+    @ObservedObject private var webStore: WebAccessStore
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var themeStore = ThemeStore.shared
 
@@ -37,10 +38,14 @@ struct AssistantNoteSheet: View {
     @State private var generationTask: Task<Void, Never>?
     @State private var showsPreview: Bool
     @State private var previewController = EditorController()
+    @State private var webURLs: [WebURLDraft] = []
+    @State private var webSearchEnabled = false
+    @State private var webStatusMessage: String?
     @FocusState private var topicFocused: Bool
 
     init(store: NoteStore,
          providers: AssistantProviderStore = .shared,
+         webStore: WebAccessStore = .shared,
          topic: String = "",
          length: NoteLength = .medium,
          folder: URL? = nil,
@@ -49,6 +54,7 @@ struct AssistantNoteSheet: View {
          showsPreview: Bool = false) {
         _store = ObservedObject(wrappedValue: store)
         _providers = ObservedObject(wrappedValue: providers)
+        _webStore = ObservedObject(wrappedValue: webStore)
         _topic = State(initialValue: topic)
         _length = State(initialValue: length)
         _folder = State(initialValue: folder ?? store.selectedFolder)
@@ -197,8 +203,8 @@ struct AssistantNoteSheet: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
     }
 
     // MARK: - Form
@@ -236,7 +242,28 @@ struct AssistantNoteSheet: View {
             } header: {
                 Text("Topic")
             } footer: {
-                Text("Describe the note you want. The Assistant drafts the Markdown; nothing is saved until you create it.")
+                leadingFooter("The Assistant drafts the Markdown; nothing is saved until you create it.")
+            }
+
+            Section {
+                WebURLListEditor(urls: $webURLs,
+                                 isDisabled: phase == .generating)
+
+                Toggle(webSearchToggleLabel, isOn: $webSearchEnabled)
+                    .disabled(phase == .generating
+                              || !webStore.hasSavedKey(for: webStore.searchProvider))
+                    .help("Pages are fetched only when you add a link or turn on search.")
+
+                if let webStatusMessage {
+                    Text(webStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                Text("Web")
             }
 
             Section("Options") {
@@ -264,6 +291,24 @@ struct AssistantNoteSheet: View {
         .formStyle(.grouped)
         .scrollIndicators(.never)
         .frame(height: 300)
+    }
+
+    /// A Form footer is laid out against the trailing edge when it is only a
+    /// Text. The HStack and leading frame keep it on the leading edge.
+    private func leadingFooter(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(text)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var webSearchToggleLabel: String {
+        if webStore.hasSavedKey(for: webStore.searchProvider) {
+            return "Search the web with \(webStore.searchProvider.displayName)"
+        }
+        return "Search the web (add a \(webStore.searchProvider.displayName) key in Settings)"
     }
 
     // MARK: - Draft
@@ -309,7 +354,7 @@ struct AssistantNoteSheet: View {
                 editableDraft
             }
         }
-        .padding(20)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
@@ -325,7 +370,7 @@ struct AssistantNoteSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 220, alignment: .center)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
     }
 
     private var streamingPreview: some View {
@@ -338,9 +383,10 @@ struct AssistantNoteSheet: View {
                 Text(bodyText.isEmpty ? "Starting…" : bodyText)
                     .font(bodyFont)
                     .textSelection(.enabled)
+                    .environment(\.layoutDirection, .leftToRight)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: 200)
+            .frame(height: 120)
             .padding(8)
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -368,6 +414,7 @@ struct AssistantNoteSheet: View {
             TextEditor(text: $bodyText)
                 .font(bodyFont)
                 .scrollContentBackground(.hidden)
+                .environment(\.layoutDirection, .leftToRight)
                 .padding(8)
                 .background(Color(nsColor: .textBackgroundColor))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -375,7 +422,7 @@ struct AssistantNoteSheet: View {
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5))
                 )
-                .frame(height: 200)
+                .frame(height: 120)
         }
     }
 
@@ -386,7 +433,7 @@ struct AssistantNoteSheet: View {
                                 maxContentWidth: nil,
                                 styleKey: themeStore.accent.rawValue,
                                 controller: previewController)
-            .frame(height: 200)
+            .frame(height: 120)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
@@ -444,7 +491,8 @@ struct AssistantNoteSheet: View {
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     // MARK: - Actions
@@ -457,11 +505,11 @@ struct AssistantNoteSheet: View {
         showsPreview = false
         errorMessage = nil
         statusMessage = nil
+        webStatusMessage = nil
         title = ""
         bodyText = ""
 
         let prompt = topic.trimmingCharacters(in: .whitespacesAndNewlines)
-        let system = AssistantInstructions.generateNote(length: length)
         let apiKey = providers.apiKey(for: provider)
 
         if provider.requiresKey,
@@ -471,10 +519,28 @@ struct AssistantNoteSheet: View {
             return
         }
 
+        let parsedWeb = WebURLInput.parse(webURLs)
+        let canSearch = webSearchEnabled && webStore.hasSavedKey(for: webStore.searchProvider)
+        let searchProvider = canSearch ? webStore.searchProvider : nil
+        let searchKey = searchProvider.flatMap { webStore.apiKey(for: $0) }
+        let searchQuery = canSearch ? prompt : nil
+
         let client = AssistantCompletionClient()
         generationTask = Task { @MainActor in
             var raw = ""
             do {
+                var web = WebContext()
+                if !parsedWeb.urls.isEmpty || searchQuery != nil {
+                    webStatusMessage = "Fetching web sources…"
+                    web = await WebContextBuilder().build(urls: parsedWeb.urls,
+                                                          searchQuery: searchQuery,
+                                                          searchProvider: searchProvider,
+                                                          searchKey: searchKey)
+                    try Task.checkCancellation()
+                }
+                webStatusMessage = webStatus(web, inputWarnings: parsedWeb.warnings)
+
+                let system = AssistantInstructions.generateNote(length: length, web: web)
                 for try await delta in client.stream(for: provider,
                                                      apiKey: apiKey,
                                                      system: system,
@@ -499,6 +565,16 @@ struct AssistantNoteSheet: View {
                 phase = .failed
             }
         }
+    }
+
+    private func webStatus(_ web: WebContext, inputWarnings: [String]) -> String? {
+        var parts: [String] = []
+        if !web.isEmpty {
+            parts.append(web.summary)
+        }
+        parts.append(contentsOf: inputWarnings)
+        parts.append(contentsOf: web.warnings)
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
     private func apply(_ raw: String, fallbackTitle: String) {

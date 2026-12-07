@@ -75,6 +75,7 @@ struct AssistantProviderEditor: View {
                     TextField("Base URL", text: $draft.baseURL)
                         .font(.body.monospaced())
                         .autocorrectionDisabled()
+                        .environment(\.layoutDirection, .leftToRight)
                         .help("The address of the provider's API.")
                 } header: {
                     Text("Provider")
@@ -85,6 +86,7 @@ struct AssistantProviderEditor: View {
                 Section {
                     SecureField("API key", text: $apiKey)
                         .autocorrectionDisabled()
+                        .environment(\.layoutDirection, .leftToRight)
 
                     if hasSavedKey {
                         savedKeyRow
@@ -95,6 +97,7 @@ struct AssistantProviderEditor: View {
                             TextField("Model name", text: $draft.model)
                                 .labelsHidden()
                                 .font(.body.monospaced())
+                                .environment(\.layoutDirection, .leftToRight)
                                 .frame(width: 190)
 
                             Menu {

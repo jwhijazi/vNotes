@@ -7,6 +7,7 @@ public struct PreferencesView: View {
     @ObservedObject private var themeStore = ThemeStore.shared
     @ObservedObject private var speech = SpeechService.shared
     @ObservedObject private var assistantStore: AssistantProviderStore
+    @ObservedObject private var webStore: WebAccessStore
     @AppStorage(SettingsTab.storageKey) private var selectedTabRaw = SettingsTab.general.rawValue
     @State private var showResetConfirmation = false
     @State private var showRemoveModelConfirmation = false
@@ -14,12 +15,14 @@ public struct PreferencesView: View {
 
     public init() {
         _assistantStore = ObservedObject(wrappedValue: AssistantProviderStore.shared)
+        _webStore = ObservedObject(wrappedValue: WebAccessStore.shared)
     }
 
-    /// Lets snapshot tests use a temporary provider store instead of the
-    /// person's real settings.
-    init(assistantStore: AssistantProviderStore) {
+    /// Lets snapshot tests use temporary stores instead of the person's real
+    /// settings.
+    init(assistantStore: AssistantProviderStore, webStore: WebAccessStore = .shared) {
         _assistantStore = ObservedObject(wrappedValue: assistantStore)
+        _webStore = ObservedObject(wrappedValue: webStore)
     }
 
     public var body: some View {
@@ -370,7 +373,7 @@ public struct PreferencesView: View {
     // MARK: - Assistant
 
     private var assistantTab: some View {
-        AssistantSettingsView(store: assistantStore)
+        AssistantSettingsView(store: assistantStore, webStore: webStore)
     }
 
     // MARK: - Shortcuts

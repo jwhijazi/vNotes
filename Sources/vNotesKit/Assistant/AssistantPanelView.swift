@@ -12,6 +12,7 @@ struct AssistantPanelView: View {
     @ObservedObject private var store: NoteStore
     @ObservedObject private var chat: AssistantChatStore
     @ObservedObject private var providers: AssistantProviderStore
+    @ObservedObject private var webStore: WebAccessStore
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var themeStore = ThemeStore.shared
 
@@ -23,12 +24,21 @@ struct AssistantPanelView: View {
     @State private var actionMessage: String?
     @State private var actionMessageTask: Task<Void, Never>?
     @State private var handledSelectionRequestID: UUID?
+    @State private var webURL = ""
+    @State private var attachedWeb: WebContext?
+    @State private var webSearchEnabled = false
+    @State private var isFetchingWeb = false
+    @State private var isSearchingWeb = false
+    @State private var webFetchTask: Task<Void, Never>?
     @FocusState private var composerFocused: Bool
 
-    init(store: NoteStore, providers: AssistantProviderStore = .shared) {
+    init(store: NoteStore,
+         providers: AssistantProviderStore = .shared,
+         webStore: WebAccessStore = .shared) {
         _store = ObservedObject(wrappedValue: store)
         _chat = ObservedObject(wrappedValue: store.assistant)
         _providers = ObservedObject(wrappedValue: providers)
+        _webStore = ObservedObject(wrappedValue: webStore)
     }
 
     var body: some View {
@@ -67,12 +77,23 @@ struct AssistantPanelView: View {
                 chat.stop(oldID, status: "Stopped when you switched notes.")
             }
             prompt = ""
+            webURL = ""
+            attachedWeb = nil
+            webSearchEnabled = false
+            isFetchingWeb = false
+            isSearchingWeb = false
+            webFetchTask?.cancel()
             contextMode = .selection
             actionMessage = nil
             actionMessageTask?.cancel()
         }
+        .onChange(of: webURL) { _, _ in
+            // Editing or clearing the link drops the page that was read.
+            attachedWeb = nil
+        }
         .onDisappear {
             actionMessageTask?.cancel()
+            webFetchTask?.cancel()
         }
     }
 
@@ -140,6 +161,7 @@ struct AssistantPanelView: View {
     private var canSend: Bool {
         canType
             && !isStreaming
+            && !isFetchingWeb
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -402,11 +424,21 @@ struct AssistantPanelView: View {
                         .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5))
                 )
 
+            if document != nil {
+                webField
+            }
+
             HStack(spacing: 8) {
                 if isStreaming {
                     ProgressView()
                         .controlSize(.small)
                     Text("Answering…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if isFetchingWeb {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(isSearchingWeb ? "Searching the web…" : "Fetching the web page…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if let currentError {
@@ -428,6 +460,10 @@ struct AssistantPanelView: View {
 
                 Spacer(minLength: 8)
 
+                if document != nil {
+                    searchButton
+                }
+
                 if isStreaming {
                     Button("Stop") {
                         if let documentID {
@@ -447,19 +483,162 @@ struct AssistantPanelView: View {
         .padding(16)
     }
 
+    /// One toggle for web search on this panel. It stays disabled until a search
+    /// API key is saved in Assistant Settings.
+    private var searchButton: some View {
+        Button {
+            webSearchEnabled.toggle()
+        } label: {
+            Image(systemName: webSearchEnabled ? "globe.americas.fill" : "globe")
+                .foregroundStyle(webSearchEnabled ? Palette.accent : Color.secondary)
+        }
+        .buttonStyle(.borderless)
+        .help(searchButtonHelp)
+        .accessibilityLabel("Web search")
+        .accessibilityValue(webSearchEnabled ? "On" : "Off")
+        .disabled(!hasSearchKey || isStreaming || isFetchingWeb)
+    }
+
+    private var hasSearchKey: Bool {
+        webStore.hasSavedKey(for: webStore.searchProvider)
+    }
+
+    private var searchButtonHelp: String {
+        let name = webStore.searchProvider.displayName
+        guard hasSearchKey else {
+            return "Add a \(name) API key in Assistant Settings to search the web."
+        }
+        return webSearchEnabled
+            ? "Web search is on. \(name) results are added as sources."
+            : "Search the web with \(name)"
+    }
+
+    /// One optional link for this message. The panel can also search the web
+    /// when the globe button is on.
+    private var webField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "link")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            TextField("Web page to fetch (optional)", text: $webURL)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .autocorrectionDisabled()
+                .environment(\.layoutDirection, .leftToRight)
+                .disabled(isStreaming || isFetchingWeb)
+
+            if !webURL.isEmpty {
+                Button {
+                    webURL = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Remove the web page")
+                .accessibilityLabel("Remove the web page")
+                .disabled(isStreaming || isFetchingWeb)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5))
+        )
+    }
+
     // MARK: - Actions
 
     private func send() {
         guard let documentID, canSend else { return }
         let title = document?.displayTitle ?? "Untitled"
+        let question = prompt
 
         actionMessage = nil
         actionMessageTask?.cancel()
 
+        let trimmedURL = webURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        var urls: [URL] = []
+        if !trimmedURL.isEmpty {
+            guard let url = WebURL.parseUserInput(trimmedURL) else {
+                actionMessage = "That web address isn't valid. Use a full https:// link."
+                return
+            }
+            guard !WebURL.isBlockedHost(url.host ?? "") else {
+                actionMessage = "That address is on this Mac or a local network."
+                return
+            }
+            urls = [url]
+        }
+
+        if webSearchEnabled && !hasSearchKey {
+            showActionMessage("Add a \(webStore.searchProvider.displayName) API key in Assistant Settings to search the web.")
+        }
+
+        var searchKey: String?
+        if webSearchEnabled, hasSearchKey {
+            switch webStore.apiKeyResult(for: webStore.searchProvider) {
+            case .success(let key):
+                searchKey = key
+            case .failure:
+                showActionMessage("macOS blocked access to the saved API key. Choose Always Allow in the Keychain prompt, then send again.")
+            case .none:
+                break
+            }
+        }
+        let canSearch = webSearchEnabled && searchKey != nil
+
+        guard !urls.isEmpty || canSearch else {
+            submit(question, web: nil, documentID: documentID, title: title)
+            return
+        }
+
+        // A page already read for this link is reused when search is off.
+        if !canSearch, let attachedWeb {
+            submit(question, web: attachedWeb, documentID: documentID, title: title)
+            return
+        }
+
+        let provider = canSearch ? webStore.searchProvider : nil
+        let query = canSearch ? question : nil
+
+        isFetchingWeb = true
+        isSearchingWeb = canSearch
+        webFetchTask?.cancel()
+        webFetchTask = Task { @MainActor in
+            let web = await WebContextBuilder().build(urls: urls,
+                                                      searchQuery: query,
+                                                      searchProvider: provider,
+                                                      searchKey: searchKey)
+            guard !Task.isCancelled else { return }
+            isFetchingWeb = false
+            isSearchingWeb = false
+            if !web.warnings.isEmpty {
+                showActionMessage(web.warnings.joined(separator: " "))
+            }
+            // Keep a good page for follow-up questions; retry an empty one.
+            if !web.isEmpty {
+                attachedWeb = web
+            }
+            submit(question, web: web, documentID: documentID, title: title)
+        }
+    }
+
+    private func submit(_ question: String,
+                        web: WebContext?,
+                        documentID: UUID,
+                        title: String) {
         if chat.send(documentID: documentID,
                      title: title,
                      context: context,
-                     prompt: prompt) {
+                     prompt: question,
+                     web: web) {
             prompt = ""
             composerFocused = true
         }

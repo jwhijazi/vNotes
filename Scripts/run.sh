@@ -52,7 +52,12 @@ else
   exit 1
 fi
 
-codesign --force --deep --sign - "$APP"
+# Ad-hoc signing normally gives every build a different code hash, so the
+# Keychain ACL treats each rebuild as a new app and asks for the login
+# password. A stable designated requirement lets saved API keys stay readable
+# across rebuilds ("Always Allow" once is enough).
+codesign --force --deep --sign - \
+  -r='designated => identifier "com.vnotes.app"' "$APP"
 
 echo "==> Launching"
 open -n "$APP"

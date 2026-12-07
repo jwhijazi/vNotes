@@ -444,8 +444,10 @@ final class UISnapshotTests: XCTestCase {
         try store.save(ollama, apiKey: "")
 
         try captureSettings(tab: "assistant",
-                            size: NSSize(width: 520, height: 480),
-                            assistantStore: store)
+                            size: NSSize(width: 520, height: 640),
+                            assistantStore: store,
+                            webStore: WebAccessStore(defaults: defaults,
+                                                     secrets: SnapshotSecretStore()))
     }
 
     func testProviderEditorLightAndDark() throws {
@@ -539,7 +541,10 @@ final class UISnapshotTests: XCTestCase {
         provider.model = "llama3.2"
         try providers.save(provider, apiKey: "")
 
-        let view = AssistantNoteSheet(store: makeStore(), providers: providers)
+        let view = AssistantNoteSheet(store: makeStore(),
+                                      providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()))
             .themed()
 
         try captureBoth(view,
@@ -578,6 +583,8 @@ final class UISnapshotTests: XCTestCase {
         )
         let view = AssistantNoteSheet(store: makeStore(),
                                       providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()),
                                       topic: "A short guide to water",
                                       draft: draft)
             .themed()
@@ -596,7 +603,10 @@ final class UISnapshotTests: XCTestCase {
 
         let providers = AssistantProviderStore(defaults: defaults,
                                                secrets: SnapshotSecretStore())
-        let view = AssistantNoteSheet(store: makeStore(), providers: providers)
+        let view = AssistantNoteSheet(store: makeStore(),
+                                      providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()))
             .themed()
 
         try captureBoth(view,
@@ -637,6 +647,8 @@ final class UISnapshotTests: XCTestCase {
         )
         let view = AssistantNoteSheet(store: makeStore(),
                                       providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()),
                                       topic: "Water use at home",
                                       draft: draft,
                                       showsPreview: true)
@@ -668,7 +680,10 @@ final class UISnapshotTests: XCTestCase {
                                  text: "Start with **the weekly plan**:\n\n1. Ship the build.\n2. Write the release notes.\n3. Test the disk image.\n\n> Tag the release before pushing.")
         ], for: library.primary.id)
 
-        let view = AssistantPanelView(store: library.store, providers: providers)
+        let view = AssistantPanelView(store: library.store,
+                                      providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()))
             .frame(width: 360, height: 620)
             .themed()
 
@@ -690,7 +705,10 @@ final class UISnapshotTests: XCTestCase {
         try providers.save(provider, apiKey: "")
 
         let library = try makeLibrary()
-        let view = AssistantPanelView(store: library.store, providers: providers)
+        let view = AssistantPanelView(store: library.store,
+                                      providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()))
             .frame(width: 360, height: 620)
             .themed()
 
@@ -708,7 +726,10 @@ final class UISnapshotTests: XCTestCase {
         let providers = AssistantProviderStore(defaults: defaults,
                                                secrets: SnapshotSecretStore())
         let library = try makeLibrary()
-        let view = AssistantPanelView(store: library.store, providers: providers)
+        let view = AssistantPanelView(store: library.store,
+                                      providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()))
             .frame(width: 360, height: 620)
             .themed()
 
@@ -730,7 +751,10 @@ final class UISnapshotTests: XCTestCase {
         try providers.save(provider, apiKey: "")
 
         let store = makeStore()
-        let view = AssistantPanelView(store: store, providers: providers)
+        let view = AssistantPanelView(store: store,
+                                      providers: providers,
+                                      webStore: WebAccessStore(defaults: defaults,
+                                                               secrets: SnapshotSecretStore()))
             .frame(width: 360, height: 620)
             .themed()
 
@@ -883,7 +907,8 @@ final class UISnapshotTests: XCTestCase {
     /// the real Settings window is checked in the running app.
     private func captureSettings(tab: String,
                                  size: NSSize,
-                                 assistantStore: AssistantProviderStore? = nil) throws {
+                                 assistantStore: AssistantProviderStore? = nil,
+                                 webStore: WebAccessStore? = nil) throws {
         let previous = UserDefaults.standard.string(forKey: settingsTabKey)
         UserDefaults.standard.set(tab, forKey: settingsTabKey)
         defer {
@@ -895,7 +920,13 @@ final class UISnapshotTests: XCTestCase {
         }
 
         let store = makeStore()
-        let settings = assistantStore.map { PreferencesView(assistantStore: $0) } ?? PreferencesView()
+        let settings: PreferencesView
+        if let assistantStore {
+            settings = PreferencesView(assistantStore: assistantStore,
+                                       webStore: webStore ?? .shared)
+        } else {
+            settings = PreferencesView()
+        }
         try captureBoth(settings.environmentObject(store).themed(),
                         size: size,
                         named: "ui-settings-\(tab)",

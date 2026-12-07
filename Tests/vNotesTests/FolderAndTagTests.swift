@@ -117,8 +117,6 @@ final class FolderAndTagTests: XCTestCase {
         store.addTag("urgent", to: document)
 
         XCTAssertEqual(document.tags, ["urgent"])
-        let sidecar = try XCTUnwrap(document.fileURL).deletingLastPathComponent()
-            .appendingPathComponent(".note.md.vnotes.json")
         XCTAssertEqual(MetadataStore.read(for: try XCTUnwrap(document.fileURL)).tags, ["urgent"])
     }
 

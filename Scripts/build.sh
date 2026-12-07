@@ -66,7 +66,10 @@ cp "$ICON_OUT/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 sed "s/__VERSION__/$VERSION/g" "$ROOT/Scripts/Info.plist" > "$CONTENTS/Info.plist"
 
 echo "==> Signing (ad-hoc)"
-codesign --force --deep --sign - "$APP"
+# See Scripts/run.sh: a stable designated requirement keeps Keychain access
+# across builds even though the signature is ad-hoc.
+codesign --force --deep --sign - \
+  -r='designated => identifier "com.vnotes.app"' "$APP"
 
 echo "==> Building disk image"
 STAGING="$BUILD_DIR/dmg-staging"

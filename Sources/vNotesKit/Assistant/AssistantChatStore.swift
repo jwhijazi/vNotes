@@ -57,7 +57,8 @@ final class AssistantChatStore: ObservableObject {
     func send(documentID: UUID,
               title: String,
               context: AssistantContext,
-              prompt: String) -> Bool {
+              prompt: String,
+              web: WebContext? = nil) -> Bool {
         let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanPrompt.isEmpty else { return false }
         guard task == nil else { return false }
@@ -92,7 +93,7 @@ final class AssistantChatStore: ObservableObject {
             .filter { $0.id != assistantMessage.id }
             .map { AssistantChatTurn(role: $0.role == .user ? .user : .assistant,
                                      content: $0.text) }
-        let system = AssistantInstructions.chat(title: title, context: context)
+        let system = AssistantInstructions.chat(title: title, context: context, web: web)
         let assistantID = assistantMessage.id
 
         task = Task { @MainActor [weak self] in

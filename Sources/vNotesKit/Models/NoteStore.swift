@@ -62,6 +62,11 @@ public final class NoteStore: ObservableObject {
     var trashImage: (URL) throws -> Void = { url in
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
+    /// Moves a deleted note to the Trash. Tests replace this so they never
+    /// touch the real Trash.
+    var trashNote: (URL) throws -> Void = { url in
+        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    }
     /// Downloads a remote picture. Tests replace this to stay offline.
     var fetchRemoteImage: (URL) async throws -> (Data, String?) = { url in
         try await NoteStore.fetchRemoteImage(url)
@@ -573,10 +578,7 @@ public final class NoteStore: ObservableObject {
     /// Returns true when the user confirmed and at least one note was removed.
     @discardableResult
     public func deleteNotes(at urls: [URL]) -> Bool {
-        var notes: [URL] = []
-        for url in urls.map(\.standardizedFileURL) where !notes.contains(url) {
-            notes.append(url)
-        }
+        let notes = uniqueNotes(at: urls)
         guard !notes.isEmpty else { return false }
 
         let alert = NSAlert()
@@ -594,6 +596,28 @@ public final class NoteStore: ObservableObject {
         alert.alertStyle = .warning
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
 
+        return removeNotes(notes)
+    }
+
+    /// Deletes notes that a view already confirmed, for example in a
+    /// state-driven confirmation dialog. This skips the modal alert, so the
+    /// view can update its List selection once, after the store has settled.
+    @discardableResult
+    public func deleteConfirmedNotes(at urls: [URL]) -> Bool {
+        let notes = uniqueNotes(at: urls)
+        guard !notes.isEmpty else { return false }
+        return removeNotes(notes)
+    }
+
+    private func uniqueNotes(at urls: [URL]) -> [URL] {
+        var notes: [URL] = []
+        for url in urls.map(\.standardizedFileURL) where !notes.contains(url) {
+            notes.append(url)
+        }
+        return notes
+    }
+
+    private func removeNotes(_ notes: [URL]) -> Bool {
         var deleted = 0
         for url in notes {
             do {
@@ -602,7 +626,7 @@ public final class NoteStore: ObservableObject {
                 if FileManager.default.fileExists(atPath: assets.path) {
                     try? FileManager.default.trashItem(at: assets, resultingItemURL: nil)
                 }
-                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                try trashNote(url)
                 if let document = document(for: url) {
                     // Never let a close during deletion write the note back.
                     autosaveTasks[document.id]?.cancel()

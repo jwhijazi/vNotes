@@ -4,11 +4,16 @@ import SwiftUI
 /// assistant panel itself is a later step.
 struct AssistantSettingsView: View {
     @ObservedObject private var store: AssistantProviderStore
+    @ObservedObject private var webStore: WebAccessStore
     @State private var editorRequest: EditorRequest?
     @State private var providerToRemove: AssistantProvider?
+    @State private var webKeyDraft = ""
+    @State private var webKeyError: String?
 
-    init(store: AssistantProviderStore = .shared) {
+    init(store: AssistantProviderStore = .shared,
+         webStore: WebAccessStore = .shared) {
         _store = ObservedObject(wrappedValue: store)
+        _webStore = ObservedObject(wrappedValue: webStore)
     }
 
     var body: some View {
@@ -18,9 +23,11 @@ struct AssistantSettingsView: View {
             if !store.providers.isEmpty {
                 defaultSection
             }
+
+            webSearchSection
         }
         .formStyle(.grouped)
-        .frame(height: 420, alignment: .top)
+        .frame(height: 600, alignment: .top)
         .sheet(item: $editorRequest) { request in
             AssistantProviderEditor(store: store, provider: request.provider)
         }
@@ -74,6 +81,81 @@ struct AssistantSettingsView: View {
             Text("Default")
         } footer: {
             footerText("The Assistant uses this provider for new requests. Each provider keeps its own model.")
+        }
+    }
+
+    private var webSearchSection: some View {
+        Section {
+            Picker("Search provider", selection: $webStore.searchProvider) {
+                ForEach(WebSearchProvider.allCases) { provider in
+                    Label(provider.displayName, systemImage: provider.systemImage)
+                        .tag(provider)
+                }
+            }
+            .onChange(of: webStore.searchProvider) { _, _ in
+                webKeyDraft = ""
+                webKeyError = nil
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("API key")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    SecureField("", text: $webKeyDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .environment(\.layoutDirection, .leftToRight)
+
+                    Button("Save") {
+                        saveWebKey()
+                    }
+                    .disabled(webKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if webStore.hasSavedKey(for: webStore.searchProvider) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("A key is saved in the Keychain.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+
+                    Spacer(minLength: 8)
+
+                    Button("Remove Key") {
+                        webStore.removeKey(for: webStore.searchProvider)
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            if let signup = webStore.searchProvider.signupURL {
+                Link("Get a \(webStore.searchProvider.displayName) API key", destination: signup)
+                    .controlSize(.small)
+            }
+
+            if let webKeyError {
+                Text(webKeyError)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("Web Search")
+        } footer: {
+            footerText("Used by the New Note sheet when web search is on. Keys are stored in the macOS Keychain. A page is fetched only when you add its link or turn on search.")
+        }
+    }
+
+    private func saveWebKey() {
+        webKeyError = nil
+        do {
+            try webStore.saveKey(webKeyDraft, for: webStore.searchProvider)
+            webKeyDraft = ""
+        } catch {
+            webKeyError = error.localizedDescription
         }
     }
 

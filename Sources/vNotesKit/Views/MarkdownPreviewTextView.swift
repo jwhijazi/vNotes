@@ -352,8 +352,8 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 
         private func resizePopover(to size: CGSize) {
             guard let popover, popover.isShown,
-                  let textView,
-                  let range = popoverRange else { return }
+                  textView != nil,
+                  popoverRange != nil else { return }
             let width = max(320, size.width)
             let height = max(80, size.height)
             guard abs(popover.contentSize.width - width) > 1
@@ -521,7 +521,12 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 }
 
 /// An `NSTextView` that reports pointer movement so links can show a hover card.
-final class LinkPreviewTextView: NSTextView {
+///
+/// It adopts `NSViewToolTipOwner` so its tooltip callback is exposed to
+/// Objective-C. Without the conformance, AppKit cannot call
+/// `view(_:stringForToolTip:point:userData:)` and shows the view's debug
+/// description instead.
+final class LinkPreviewTextView: NSTextView, NSViewToolTipOwner {
     var onHover: ((NSPoint) -> Void)?
     var onExit: (() -> Void)?
 

@@ -49,11 +49,14 @@ struct SidebarView: View {
     private enum PendingConfirmation: Identifiable {
         case deleteFolder(NoteFolder)
         case removeTag(String)
+        case deleteNotes(urls: [URL], displayTitle: String)
 
         var id: String {
             switch self {
             case .deleteFolder(let folder): return "folder:\(folder.url.path)"
             case .removeTag(let tag): return "tag:\(tag)"
+            case .deleteNotes(let urls, _):
+                return "notes:" + urls.map(\.path).joined(separator: "|")
             }
         }
 
@@ -61,6 +64,11 @@ struct SidebarView: View {
             switch self {
             case .deleteFolder(let folder): return "Delete “\(folder.name)”?"
             case .removeTag(let tag): return "Remove “\(tag)” from all notes?"
+            case .deleteNotes(let urls, let displayTitle):
+                if urls.count == 1, !displayTitle.isEmpty {
+                    return "Delete “\(displayTitle)”?"
+                }
+                return urls.count == 1 ? "Delete Note?" : "Delete \(urls.count) Notes?"
             }
         }
 
@@ -70,6 +78,10 @@ struct SidebarView: View {
                 return "The folder is deleted. Its notes move to the library root."
             case .removeTag:
                 return "The tag is removed from every note that has it. This cannot be undone."
+            case .deleteNotes(let urls, _):
+                return urls.count == 1
+                    ? "The note and its pictures will be moved to the Trash."
+                    : "The notes and their pictures will be moved to the Trash."
             }
         }
 
@@ -77,6 +89,7 @@ struct SidebarView: View {
             switch self {
             case .deleteFolder: return "Delete Folder"
             case .removeTag: return "Remove Tag"
+            case .deleteNotes(let urls, _): return urls.count == 1 ? "Delete" : "Delete Notes"
             }
         }
     }
@@ -631,7 +644,16 @@ struct SidebarView: View {
 
         Button(targets.count == 1 ? "Delete Note" : "Delete \(targets.count) Notes",
                role: .destructive) {
-            deleteNotes(at: url)
+            // Confirm in the view's own dialog rather than a modal alert inside
+            // the menu action, then let the store choose the next tab. The
+            // sidebar must not set a second selection while rows disappear:
+            // doing that in the old flow sent the List into an endless diff.
+            let displayTitle = targets.count == 1
+                ? (store.document(for: url)?.displayTitle
+                   ?? url.deletingPathExtension().lastPathComponent)
+                : ""
+            pendingConfirmation = .deleteNotes(urls: targets,
+                                               displayTitle: displayTitle)
         }
     }
 
@@ -711,28 +733,25 @@ struct SidebarView: View {
         guard let url = listedNotes.first(where: {
             selectedNotes.contains($0.standardizedFileURL)
         }) else { return }
-        deleteNotes(at: url)
+        requestDeleteNotes(at: url)
     }
 
-    private func deleteNotes(at url: URL) {
+    private func requestDeleteNotes(at url: URL) {
         let targets = targetURLs(for: url)
-        let order = listedNotes
-        let firstIndex = targets.compactMap { target in
-            order.firstIndex(where: { $0.standardizedFileURL == target.standardizedFileURL })
-        }.min() ?? 0
+        let displayTitle = targets.count == 1
+            ? (store.document(for: url)?.displayTitle
+               ?? url.deletingPathExtension().lastPathComponent)
+            : ""
+        pendingConfirmation = .deleteNotes(urls: targets,
+                                           displayTitle: displayTitle)
+    }
 
-        guard store.deleteNotes(at: targets) else { return }
-
-        let remaining = listedNotes
-        guard !remaining.isEmpty else {
-            selectedNotes = []
-            selectionAnchor = nil
-            return
-        }
-
-        let next = remaining[min(firstIndex, remaining.count - 1)]
-        selectedNotes = [next.standardizedFileURL]
-        selectionAnchor = next.standardizedFileURL
+    private func confirmDeleteNotes(at targets: [URL]) {
+        // Do not set the List selection by hand before or after the rows
+        // change. The store already picks the next tab when the open note is
+        // deleted; syncing to that one selection keeps the outline stable.
+        guard store.deleteConfirmedNotes(at: targets) else { return }
+        syncSelectionToFilter()
     }
 
     private func createNoteInCurrentFilter() {
@@ -947,6 +966,8 @@ struct SidebarView: View {
             syncSelectionToFilter()
         case .removeTag(let tag):
             store.removeTagEverywhere(tag)
+        case .deleteNotes(let urls, _):
+            confirmDeleteNotes(at: urls)
         }
     }
 }

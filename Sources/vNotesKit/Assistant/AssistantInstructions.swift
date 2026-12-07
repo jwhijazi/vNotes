@@ -40,16 +40,20 @@ enum AssistantInstructions {
     Answer the person's question about the open note below. Return only the answer, in Markdown.
     """
 
-    static func generateNote(length: NoteLength) -> String {
-        "\(base)\n\n\(generateTask)\n\n\(length.instruction)"
+    static func generateNote(length: NoteLength, web: WebContext? = nil) -> String {
+        var parts = [base, generateTask, length.instruction]
+        if let web, !web.isEmpty {
+            parts.append(web.promptBlock)
+        }
+        return parts.joined(separator: "\n\n")
     }
 
-    static func chat(title: String, context: AssistantContext) -> String {
+    static func chat(title: String, context: AssistantContext, web: WebContext? = nil) -> String {
         let noteTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = context.kind == .selection ? "the person's selection" : "the whole note"
         let body = context.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let contextText = body.isEmpty ? "(The note is empty.)" : body
-        return """
+        var text = """
         \(base)
 
         \(chatTask)
@@ -58,5 +62,9 @@ enum AssistantInstructions {
 
         \(contextText)
         """
+        if let web, !web.isEmpty {
+            text += "\n\n\(web.promptBlock)"
+        }
+        return text
     }
 }
