@@ -293,11 +293,20 @@ public struct ContentView: View {
         }
     }
 
+    /// The window subtitle. With a note open it names the folder the note
+    /// lives in, so the title area shows the note title and where it belongs.
     private var navigationSubtitle: String {
         if store.isSearching {
             return store.searchResults.count == 1
                 ? "1 result"
                 : "\(store.searchResults.count) results"
+        }
+        if let document = store.selectedDocument {
+            let folder = noteFolderName(for: document)
+            if let tag = store.selectedTag {
+                return "\(folder) · #\(tag)"
+            }
+            return folder
         }
         if let folder = store.selectedFolder {
             return folder.lastPathComponent
@@ -306,6 +315,12 @@ public struct ContentView: View {
             return "#\(tag)"
         }
         return "All Notes"
+    }
+
+    private func noteFolderName(for document: NoteDocument) -> String {
+        guard let url = document.fileURL else { return "Library root" }
+        return NoteFolder.folder(of: url, in: store.library)?.lastPathComponent
+            ?? "Library root"
     }
 
     /// Whether the voice model still has to be downloaded before the note can

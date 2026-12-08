@@ -296,7 +296,11 @@ struct SidebarView: View {
         )) { providers in
             handleDrop(providers: providers, into: folder?.url)
         }
-        .listRowBackground(dropTarget == target ? Palette.accent.opacity(0.12) : Color.clear)
+        .listRowBackground(
+            dropTarget == target
+                ? Palette.accent.opacity(0.12)
+                : isSelected ? Palette.accent.opacity(0.10) : Color.clear
+        )
         .contextMenu {
             if let folder {
                 Button("Rename…") { store.namingRequest = .renameFolder(folder) }
@@ -405,7 +409,7 @@ struct SidebarView: View {
     // MARK: - Tags
 
     private var tagsSection: some View {
-        Section("Tags") {
+        Section("Tags", isExpanded: $prefs.tagsExpanded) {
             let tags = store.tagCounts()
             if tags.isEmpty {
                 Text("No tags yet. Add one to the current note.")

@@ -264,15 +264,35 @@ public struct PreferencesView: View {
                     }
                 }
                 .disabled(!speech.isInstalled)
+
+                LabeledContent("Sample") {
+                    Button {
+                        if isPlayingSample {
+                            speech.stop()
+                        } else {
+                            playVoiceSample()
+                        }
+                    } label: {
+                        Label(isPlayingSample ? "Stop Sample" : "Play Sample",
+                              systemImage: isPlayingSample ? "stop.fill" : "play.fill")
+                    }
+                    .help("Play a short sample with this voice and speed")
+                    .disabled(!speech.isInstalled)
+                }
             } header: {
                 Text("Voice")
             } footer: {
-                footerText("The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped.")
+                footerText("The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped. Play Sample previews the voice and speed.")
             }
         }
         .formStyle(.grouped)
         .frame(height: 420, alignment: .top)
         .onAppear { speech.refreshState() }
+        .onDisappear {
+            if isPlayingSample {
+                speech.stop()
+            }
+        }
         .confirmationDialog(
             "Remove the voice model?",
             isPresented: $showRemoveModelConfirmation
@@ -368,6 +388,22 @@ public struct PreferencesView: View {
         let speed = prefs.speechSpeed
         if abs(speed - 1.0) < 0.03 { return "Normal" }
         return String(format: "%.2f×", speed)
+    }
+
+    /// A sample started from Settings, rather than from a note.
+    private var isPlayingSample: Bool {
+        speech.isSpeaking && speech.speakingNoteURL == nil
+    }
+
+    private var voiceSample: String {
+        let name = SpeechVoiceCatalog.voice(id: prefs.speechVoice)?.name ?? "selected"
+        return "Hi, I'm \(name). This is how vNotes will read your notes aloud."
+    }
+
+    private func playVoiceSample() {
+        speech.speak(voiceSample,
+                     voice: prefs.speechVoice,
+                     speed: Float(prefs.speechSpeed))
     }
 
     // MARK: - Assistant

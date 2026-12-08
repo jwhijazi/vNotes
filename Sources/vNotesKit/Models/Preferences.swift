@@ -31,6 +31,7 @@ public final class Preferences: ObservableObject {
         static let findBarVisible = "vnotes.window.findBarVisible"
         static let selectedFolderPath = "vnotes.window.selectedFolder"
         static let selectedTag = "vnotes.window.selectedTag"
+        static let tagsExpanded = "vnotes.window.tagsExpanded"
         static let speechVoice = "vnotes.speech.voice"
         static let speechSpeed = "vnotes.speech.speed"
     }
@@ -47,6 +48,12 @@ public final class Preferences: ObservableObject {
     @Published public var autosaveDelay: Double { didSet { defaults.set(autosaveDelay, forKey: Key.autosaveDelay) } }
     @Published public var showWordCount: Bool { didSet { defaults.set(showWordCount, forKey: Key.showWordCount) } }
     @Published public var snapshotInterval: Double { didSet { defaults.set(snapshotInterval, forKey: Key.snapshotInterval) } }
+
+    /// Whether the sidebar's Tags section is open. It starts collapsed and
+    /// remembers the last choice across launches.
+    @Published public var tagsExpanded: Bool {
+        didSet { defaults.set(tagsExpanded, forKey: Key.tagsExpanded) }
+    }
 
     /// The Kokoro voice the note is read with.
     @Published public var speechVoice: String {
@@ -67,6 +74,7 @@ public final class Preferences: ObservableObject {
         autosaveDelay = defaults.object(forKey: Key.autosaveDelay) as? Double ?? 1.5
         showWordCount = defaults.object(forKey: Key.showWordCount) as? Bool ?? true
         snapshotInterval = defaults.object(forKey: Key.snapshotInterval) as? Double ?? 60
+        tagsExpanded = defaults.object(forKey: Key.tagsExpanded) as? Bool ?? false
         speechVoice = defaults.string(forKey: Key.speechVoice) ?? SpeechVoiceCatalog.defaultVoiceID
         speechSpeed = defaults.object(forKey: Key.speechSpeed) as? Double ?? 1.0
     }
@@ -175,5 +183,6 @@ public final class Preferences: ObservableObject {
         autosaveDelay = 1.5
         showWordCount = true
         snapshotInterval = 60
+        tagsExpanded = false
     }
 }

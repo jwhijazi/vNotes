@@ -68,4 +68,18 @@ final class WindowStateTests: XCTestCase {
         prefs.setScrollPosition(0, for: second)
         XCTAssertEqual(prefs.scrollPosition(for: second), 0)
     }
+
+    func testTagsExpandedPersistsTheChoice() {
+        let prefs = Preferences.shared
+        let previous = prefs.tagsExpanded
+        defer { prefs.tagsExpanded = previous }
+
+        prefs.tagsExpanded = true
+        XCTAssertTrue(prefs.tagsExpanded)
+        XCTAssertEqual(UserDefaults.standard.bool(forKey: "vnotes.window.tagsExpanded"), true)
+
+        prefs.tagsExpanded = false
+        XCTAssertFalse(prefs.tagsExpanded)
+        XCTAssertEqual(UserDefaults.standard.bool(forKey: "vnotes.window.tagsExpanded"), false)
+    }
 }

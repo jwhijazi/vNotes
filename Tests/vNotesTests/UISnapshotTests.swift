@@ -36,6 +36,7 @@ final class UISnapshotTests: XCTestCase {
         let autosaveDelay: Double
         let showWordCount: Bool
         let snapshotInterval: Double
+        let tagsExpanded: Bool
         let openNotePaths: [String]
         let lastOpenNotePath: String?
     }
@@ -80,6 +81,7 @@ final class UISnapshotTests: XCTestCase {
             autosaveDelay: prefs.autosaveDelay,
             showWordCount: prefs.showWordCount,
             snapshotInterval: prefs.snapshotInterval,
+            tagsExpanded: prefs.tagsExpanded,
             openNotePaths: prefs.openNotePaths,
             lastOpenNotePath: prefs.lastOpenNotePath
         )
@@ -117,6 +119,7 @@ final class UISnapshotTests: XCTestCase {
             prefs.autosaveDelay = previousPreferences.autosaveDelay
             prefs.showWordCount = previousPreferences.showWordCount
             prefs.snapshotInterval = previousPreferences.snapshotInterval
+            prefs.tagsExpanded = previousPreferences.tagsExpanded
             prefs.openNotePaths = previousPreferences.openNotePaths
             prefs.lastOpenNotePath = previousPreferences.lastOpenNotePath
         }
@@ -214,6 +217,7 @@ final class UISnapshotTests: XCTestCase {
 
     func testTagFilterLightAndDark() throws {
         let library = try makeLibrary()
+        Preferences.shared.tagsExpanded = true
         library.store.selectedTag = "urgent"
         library.store.selectedFolder = nil
         if let url = library.primary.fileURL {
