@@ -18,6 +18,7 @@
 | Downloads | GitHub Releases on `github.com/jwhijazi/vNotes` |
 | Support | Ko-fi: <https://ko-fi.com/jwhijazi> (`.github/FUNDING.yml`) |
 | Release automation | Manual for v1.0.0; GitHub Actions after launch |
+| Architecture | **Apple silicon (arm64) only for v1** — universal build fails inside KokoroCoreML on x86_64 under SDK 27 (`Float16`); Intel support is backlog |
 
 ## Legend
 
@@ -32,7 +33,7 @@
 |---|---|---|
 | 0 | Decisions | ✅ Done — 2026-12-08 |
 | 1 | Clean & audit the repo | ✅ Done — 2026-12-08 |
-| 2 | Harden the release build (local) | ⏳ Not started |
+| 2 | Harden the release build (local) | ✅ Done — 2026-12-08 |
 | 3 | Capture fresh visuals | ⏳ Not started |
 | 4 | README rewrite + Ko-fi wiring | ⏳ Not started |
 | 5 | Go public on GitHub | ⏳ Not started |
@@ -58,9 +59,9 @@
 
 ## Phase 2 — Harden the release build (locally first)
 
-- [ ] `[Me]` Update `Scripts/build.sh`: output `vNotes-1.0.0.dmg` (versioned name) + generate `SHA256SUMS.txt`
-- [ ] `[Me]` Update the DMG's `Read me.txt`: drag to Applications, **right-click → Open first time** (ad-hoc/Gatekeeper), `xattr -cr` fallback, macOS 15+, where notes live, Ko-fi link
-- [ ] `[Together]` Clean build `./Scripts/build.sh release` → mount DMG → install & launch fresh → create/edit/restart a note
+- [x] `[Me]` Update `Scripts/build.sh`: output versioned DMG + generate `SHA256SUMS.txt` — name is `vNotes-1.0.0-arm64.dmg` (arch from `uname -m`) after the universal-build decision below — 2026-12-08
+- [x] `[Me]` Update the DMG's `Read me.txt`: drag to Applications, **right-click → Open first time** (ad-hoc/Gatekeeper), `xattr -cr` fallback, Apple silicon + macOS 15+, where notes live, MIT/GitHub + Ko-fi links (also fixed quoted-heredoc bug that printed a literal `$VERSION`) — 2026-12-08
+- [x] `[Together]` Clean build `./Scripts/build.sh release` → mount DMG → install & launch fresh → create/edit/restart a note — DMG verified (contents, checksum, codesign, plist 1.0.0/macOS 15); app copied from DMG to an isolated dir and launched; ⌘N created a real note file + sidecar (temp removed after); synthetic typing did not land in the editor (automation focus), so typed-content persistence rests on the test suite — 2026-12-08
 - 🚪 **Approval gate:** show diff + test results → Jalal approves
 
 ## Phase 3 — Capture fresh visuals
@@ -105,3 +106,6 @@
 | 2026-12-08 | Plan created | Decisions locked: MIT, ad-hoc, Ko-fi `jwhijazi`. Ko-fi page verified live. |
 | 2026-12-08 | Phase 1 tasks done | Scratch → Trash (recoverable); `ai_plan.md` untracked + gitignored; `LICENSE` (MIT) added; `LSMinimumSystemVersion` → 15.0; secrets audit clean; `swift test`: 428 passed, 3 skipped, 0 failures. **Awaiting approval to commit + push.** |
 | 2026-12-08 | Phase 1 approved & pushed | Jalal approved the gate; committed and pushed to `origin/main`. Phase 1 ✅ Done. |
+| 2026-12-08 | Phase 2 architecture decision | Universal build fails inside KokoroCoreML on x86_64 under SDK 27 (`Float16` errors; x86_64 deprecated for macOS 27.2 target). Jalal chose: **ship Apple-silicon-only v1** (`vNotes-1.0.0-arm64.dmg`, disclosed in Read-me/README); Intel = backlog. |
+| 2026-12-08 | Phase 2 tasks done | Clean release build OK (`vNotes-1.0.0-arm64.dmg`, 8.8 MB, `SHA256SUMS.txt` verifies, codesign valid, plist 1.0.0 / min macOS 15.0); DMG contents + Read-me verified mounted; isolated launch OK, live ⌘N created note file + sidecar (temp `Untitled 15.md` removed; older `work/Untitled 15.md` untouched; user's running instance left alone); `swift test` **All tests passed** (428 passed, 3 skipped; one transient `AssistantChatStoreTests` timeout flake under full-suite load — passed isolated and on full rerun). **Awaiting approval to commit + push.** |
+| 2026-12-08 | Phase 2 approved & pushed | Jalal approved the gate; committed and pushed to `origin/main`. Phase 2 ✅ Done. |

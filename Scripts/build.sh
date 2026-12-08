@@ -5,8 +5,9 @@
 #   ./Scripts/build.sh [release|debug]
 #
 # Produces:
-#   build/vNotes.app   - the macOS application bundle
-#   build/vNotes.dmg   - a disk image with the app and an /Applications link
+#   build/vNotes.app            - the macOS application bundle
+#   build/vNotes-<version>-<arch>.dmg - disk image with app and /Applications link
+#   build/SHA256SUMS.txt        - SHA-256 checksum of the disk image
 #
 set -euo pipefail
 
@@ -16,23 +17,21 @@ BUILD_DIR="$ROOT/build"
 APP_NAME="vNotes"
 BUNDLE_ID="com.vnotes.app"
 VERSION="1.0.0"
+DMG_NAME="$APP_NAME-$VERSION-$(uname -m).dmg"
 
 cd "$ROOT"
 
 echo "==> Cleaning previous bundle"
-rm -rf "$BUILD_DIR/$APP_NAME.app" "$BUILD_DIR/$APP_NAME.dmg" "$BUILD_DIR/dmg-staging"
+rm -rf "$BUILD_DIR/$APP_NAME.app" "$BUILD_DIR/SHA256SUMS.txt" "$BUILD_DIR/dmg-staging"
+rm -f "$BUILD_DIR"/"$APP_NAME-$VERSION"*.dmg "$BUILD_DIR"/"$APP_NAME-$VERSION".dmg
 mkdir -p "$BUILD_DIR"
 
 echo "==> Building Swift package ($CONFIG)"
-if [ "$CONFIG" = "release" ]; then
-  # Universal binary when the toolchain allows it, native-only otherwise.
-  if ! swift build -c release --arch arm64 --arch x86_64 2>/dev/null; then
-    echo "    (universal build unavailable, falling back to native)"
-    swift build -c release
-  fi
-else
-  swift build -c "$CONFIG"
-fi
+# Native-arch build only: v1 targets Apple silicon. KokoroCoreML (speech)
+# fails to compile for x86_64 under SDK 27 (Float16), so no universal binary
+# yet — see docs/RELEASE-PLAN.md Phase 2. The DMG name carries $(uname -m)
+# so the artifact never over-promises the architecture.
+swift build -c "$CONFIG"
 
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 BINARY="$BIN_DIR/$APP_NAME"
@@ -76,19 +75,44 @@ STAGING="$BUILD_DIR/dmg-staging"
 mkdir -p "$STAGING"
 cp -R "$APP" "$STAGING/"
 ln -sf /Applications "$STAGING/Applications"
-cat > "$STAGING/Read me.txt" <<'TXT'
+cat > "$STAGING/Read me.txt" <<TXT
 vNotes $VERSION
 
-Drag vNotes into your Applications folder to install it.
+To install: drag vNotes into your Applications folder.
 
-Notes are stored in:
+FIRST LAUNCH — please read:
+This build is not notarized by Apple, so macOS may warn that vNotes
+"cannot be opened" or comes from an unidentified developer.
+To open it the first time: in Finder, Control-click (right-click)
+vNotes in your Applications folder, choose Open, then confirm Open.
+You only need to do this once.
+Alternatively, in Terminal run:
+  xattr -cr /Applications/vNotes.app
+
+Requires an Apple silicon Mac (M1 or later) running
+macOS 15 (Sequoia) or later. Intel Macs are not supported yet.
+
+Your notes are plain Markdown/text files stored in:
 ~/Library/Application Support/vNotes/Notes
+Back them up, sync them, or edit them in any other editor.
+Nothing is uploaded anywhere.
+
+vNotes is free and open source (MIT):
+https://github.com/jwhijazi/vNotes
+
+If vNotes is useful to you, consider supporting its development:
+https://ko-fi.com/jwhijazi
 TXT
 
-rm -f "$BUILD_DIR/$APP_NAME.dmg"
-hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$BUILD_DIR/$APP_NAME.dmg"
+DMG="$BUILD_DIR/$DMG_NAME"
+rm -f "$DMG"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG"
+
+echo "==> Writing checksum"
+(cd "$BUILD_DIR" && shasum -a 256 "$DMG_NAME" > SHA256SUMS.txt)
 
 echo ""
 echo "Done:"
 echo "  $APP"
-echo "  $BUILD_DIR/$APP_NAME.dmg"
+echo "  $DMG"
+echo "  $BUILD_DIR/SHA256SUMS.txt"
