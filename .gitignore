@@ -40,6 +40,9 @@ repomix-output.xml
 11446
 Pasted 2026-11-27 at 10.46.50 PM.tiff
 
+# Internal planning documents (kept locally, not published)
+ai_plan.md
+
 # Secrets
 .env
 .env.*
