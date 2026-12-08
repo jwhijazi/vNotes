@@ -30,6 +30,18 @@ enum WebSearchProvider: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// The bundled brand mark in `Assistant/Logos`. SerpApi has no logo in
+    /// the svglogos.dev catalog, so it uses `systemImage` instead.
+    var logoName: String? {
+        switch self {
+        case .brave: return "brave"
+        case .tavily: return "tavily"
+        case .serpapi: return nil
+        case .bing: return "bing"
+        case .exa: return "exa-icon"
+        }
+    }
+
     /// Where the person creates an API key. Opened from Assistant Settings.
     var signupURL: URL? {
         switch self {

@@ -88,8 +88,12 @@ struct AssistantSettingsView: View {
         Section {
             Picker("Search provider", selection: $webStore.searchProvider) {
                 ForEach(WebSearchProvider.allCases) { provider in
-                    Label(provider.displayName, systemImage: provider.systemImage)
-                        .tag(provider)
+                    Label {
+                        Text(provider.displayName)
+                    } icon: {
+                        WebSearchProviderLogo(provider: provider, size: 16)
+                    }
+                    .tag(provider)
                 }
             }
             .onChange(of: webStore.searchProvider) { _, _ in

@@ -60,22 +60,44 @@ struct ProviderLogoIcon: View {
 @MainActor
 enum ProviderLogo {
     private static var cache: [String: NSImage] = [:]
+    private static var brandCache: [String: NSImage] = [:]
 
     static func image(named name: String) -> NSImage? {
         if let cached = cache[name] {
             return cached
         }
 
-        let url = Bundle.module.url(forResource: name,
-                                    withExtension: "svg",
-                                    subdirectory: "Logos")
-            ?? Bundle.module.url(forResource: name, withExtension: "svg")
-        guard let url, let image = NSImage(contentsOf: url) else {
+        guard let url = url(named: name),
+              let image = NSImage(contentsOf: url) else {
             return nil
         }
 
         image.isTemplate = true
         cache[name] = image
         return image
+    }
+
+    /// Loads a bundled brand mark in its original colors. Search provider
+    /// logos are multi-color marks, so they must not be template images.
+    static func brandImage(named name: String) -> NSImage? {
+        if let cached = brandCache[name] {
+            return cached
+        }
+
+        guard let url = url(named: name),
+              let image = NSImage(contentsOf: url) else {
+            return nil
+        }
+
+        image.isTemplate = false
+        brandCache[name] = image
+        return image
+    }
+
+    private static func url(named name: String) -> URL? {
+        Bundle.module.url(forResource: name,
+                          withExtension: "svg",
+                          subdirectory: "Logos")
+            ?? Bundle.module.url(forResource: name, withExtension: "svg")
     }
 }
