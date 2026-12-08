@@ -253,7 +253,9 @@ stays calm; the content carries the color.
   tab is a rounded 26 pt row with a document icon, the note title, and a close
   button. The active tab uses a neutral fill, a 1 pt border, and an accent icon;
   it never uses an accent-filled row. A plus button at the trailing edge creates
-  a note. The strip scrolls horizontally when there are many tabs.
+  a note. The strip scrolls horizontally when there are many tabs; hover
+  chevrons in the leading and trailing corners scroll it by one tab width and
+  stay hidden otherwise.
 - Empty states share `EmptyStateBadge` and one action. Use
   `ContentUnavailableView` where it fits; the sidebar and inspector reuse the
   badge anatomy.

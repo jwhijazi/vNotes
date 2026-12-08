@@ -7,55 +7,166 @@ import SwiftUI
 /// notes open, so unsaved text and their scroll positions stay where they were.
 struct NoteTabBar: View {
     @EnvironmentObject private var store: NoteStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPlusHovered = false
+    @State private var isLeftCornerHovered = false
+    @State private var isRightCornerHovered = false
+    @State private var scrollPosition = ScrollPosition(idType: UUID.self, x: 0)
+    @State private var scrollOffset: CGFloat = 0
+    @State private var maxScrollOffset: CGFloat = 0
+
+    /// How far into a corner the pointer must travel before its arrow shows.
+    private let cornerRevealWidth: CGFloat = 48
+    private let scrollStep: CGFloat = 220
 
     var body: some View {
-        HStack(spacing: 6) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(store.openDocuments) { document in
-                            NoteTab(
-                                document: document,
-                                isSelected: document.id == store.currentDocument?.id,
-                                onSelect: { store.selectDocument(document) },
-                                onClose: { store.close(id: document.id) }
-                            )
-                            .id(document.id)
+        GeometryReader { proxy in
+            HStack(spacing: 4) {
+                ZStack(alignment: .leading) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 4) {
+                            ForEach(store.openDocuments) { document in
+                                NoteTab(
+                                    document: document,
+                                    isSelected: document.id == store.currentDocument?.id,
+                                    onSelect: { store.selectDocument(document) },
+                                    onClose: { store.close(id: document.id) }
+                                )
+                                .id(document.id)
+                            }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                }
-                .scrollIndicators(.never)
-                .onChange(of: store.currentDocument?.id) { _, id in
-                    guard let id else { return }
-                    proxy.scrollTo(id, anchor: .center)
-                }
-            }
+                    .scrollIndicators(.never)
+                    .scrollPosition($scrollPosition)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.contentOffset.x
+                    } action: { _, offset in
+                        scrollOffset = offset
+                    }
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        max(0, geometry.contentSize.width - geometry.containerSize.width)
+                    } action: { _, maxOffset in
+                        maxScrollOffset = maxOffset
+                    }
+                    .onChange(of: store.currentDocument?.id) { _, id in
+                        guard let id else { return }
+                        scrollPosition.scrollTo(id: id, anchor: .center)
+                    }
+                    .onAppear {
+                        guard let id = store.currentDocument?.id else { return }
+                        scrollPosition.scrollTo(id: id, anchor: .center)
+                    }
 
-            Button {
-                store.newNote()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                    scrollArrow(.left)
+                        .padding(.leading, 4)
+                        .opacity(showsLeftArrow ? 1 : 0)
+                        .allowsHitTesting(showsLeftArrow)
+                }
+
+                plusButton
+
+                scrollArrow(.right)
+                    .padding(.trailing, 4)
+                    .opacity(showsRightArrow ? 1 : 0)
+                    .allowsHitTesting(showsRightArrow)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isPlusHovered ? Color.primary.opacity(0.06) : Color.clear)
-            )
-            .onHover { isPlusHovered = $0 }
-            .help("New Note (Command-N)")
-            .accessibilityLabel("New Note")
-            .padding(.trailing, 8)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    isLeftCornerHovered = location.x < cornerRevealWidth
+                    isRightCornerHovered = location.x > proxy.size.width - cornerRevealWidth
+                case .ended:
+                    isLeftCornerHovered = false
+                    isRightCornerHovered = false
+                }
+            }
         }
         .frame(height: 34)
         .background(Color(nsColor: .windowBackgroundColor))
     }
+
+    private var hasOverflow: Bool {
+        maxScrollOffset > 0.5
+    }
+
+    private var showsLeftArrow: Bool {
+        hasOverflow && isLeftCornerHovered
+    }
+
+    private var showsRightArrow: Bool {
+        hasOverflow && isRightCornerHovered
+    }
+
+    private var plusButton: some View {
+        Button {
+            store.newNote()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isPlusHovered ? Color.primary.opacity(0.06) : Color.clear)
+        )
+        .onHover { isPlusHovered = $0 }
+        .help("New Note (Command-N)")
+        .accessibilityLabel("New Note")
+    }
+
+    private func scrollArrow(_ direction: ScrollDirection) -> some View {
+        Button {
+            scrollTabs(by: direction == .left ? -scrollStep : scrollStep)
+        } label: {
+            Image(systemName: direction == .left ? "chevron.left" : "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                )
+        )
+        .disabled(direction == .left ? !canScrollLeft : !canScrollRight)
+        .help(direction == .left ? "Scroll tabs left" : "Scroll tabs right")
+        .accessibilityLabel(direction == .left ? "Scroll tabs left" : "Scroll tabs right")
+    }
+
+    private var canScrollLeft: Bool {
+        hasOverflow && scrollOffset > 0.5
+    }
+
+    private var canScrollRight: Bool {
+        hasOverflow && scrollOffset < maxScrollOffset - 0.5
+    }
+
+    private func scrollTabs(by delta: CGFloat) {
+        let target = min(max(scrollOffset + delta, 0), maxScrollOffset)
+        guard abs(target - scrollOffset) > 0.5 else { return }
+
+        if reduceMotion {
+            scrollPosition.scrollTo(x: target)
+        } else {
+            withAnimation(.smooth) {
+                scrollPosition.scrollTo(x: target)
+            }
+        }
+    }
+}
+
+private enum ScrollDirection {
+    case left, right
 }
 
 private struct NoteTab: View {

@@ -292,9 +292,12 @@ Rules that apply to every pane:
 | 20 × 20 pt | Close button hit area. It appears on the active tab and on hover. |
 
 The plus button at the trailing edge creates a note. The strip scrolls
-horizontally; it never wraps or shrinks tabs below 120 pt. While a note is read
-aloud, its tab swaps the document icon for the accent waveform, matching the
-sidebar row.
+horizontally; it never wraps or shrinks tabs below 120 pt. When tabs overflow,
+borderless scroll chevrons appear in the leading and trailing corners while
+the pointer is inside a 48 pt corner zone. They scroll by one tab width, are
+disabled at their end of the strip, and are hidden otherwise. While a note is
+read aloud, its tab swaps the document icon for the accent waveform, matching
+the sidebar row.
 
 ## Sidebar
 
