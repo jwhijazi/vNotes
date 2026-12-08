@@ -25,6 +25,7 @@ final class UISnapshotTests: XCTestCase {
 
     private let mainSize = NSSize(width: 1000, height: 628)
     private let minimumSize = NSSize(width: 900, height: 448)
+    private let settingsSize = NSSize(width: 760, height: 620)
     private let settingsTabKey = "vNotes.settingsTab"
 
     private struct PreferenceSnapshot {
@@ -418,19 +419,19 @@ final class UISnapshotTests: XCTestCase {
     }
 
     func testSettingsGeneralLightAndDark() throws {
-        try captureSettings(tab: "general", size: NSSize(width: 520, height: 610))
+        try captureSettings(tab: "general", size: settingsSize)
     }
 
     func testSettingsAppearanceLightAndDark() throws {
-        try captureSettings(tab: "appearance", size: NSSize(width: 520, height: 570))
+        try captureSettings(tab: "appearance", size: settingsSize)
     }
 
     func testSettingsEditorLightAndDark() throws {
-        try captureSettings(tab: "editor", size: NSSize(width: 520, height: 410))
+        try captureSettings(tab: "editor", size: settingsSize)
     }
 
     func testSettingsShortcutsLightAndDark() throws {
-        try captureSettings(tab: "shortcuts", size: NSSize(width: 520, height: 700))
+        try captureSettings(tab: "shortcuts", size: settingsSize)
     }
 
     func testSettingsAssistantLightAndDark() throws {
@@ -448,7 +449,7 @@ final class UISnapshotTests: XCTestCase {
         try store.save(ollama, apiKey: "")
 
         try captureSettings(tab: "assistant",
-                            size: NSSize(width: 520, height: 640),
+                            size: settingsSize,
                             assistantStore: store,
                             webStore: WebAccessStore(defaults: defaults,
                                                      secrets: SnapshotSecretStore()))
@@ -906,9 +907,11 @@ final class UISnapshotTests: XCTestCase {
     }
 
     /// Settings uses the real view. The test runner is not the active
-    /// application, so AppKit can flatten the selected tab's glass pill in the
-    /// captured image; the form content and tab heights are still reviewed, and
-    /// the real Settings window is checked in the running app.
+    /// application, so AppKit can flatten the selected sidebar row in the
+    /// captured image; the form content and the split layout are still
+    /// reviewed, and the real Settings window is checked in the running app.
+    /// Snapshots keep a titlebar for the offscreen capture; the live window
+    /// hides the title and runs its content to the top edge.
     private func captureSettings(tab: String,
                                  size: NSSize,
                                  assistantStore: AssistantProviderStore? = nil,
@@ -935,7 +938,8 @@ final class UISnapshotTests: XCTestCase {
                         size: size,
                         named: "ui-settings-\(tab)",
                         title: "Settings",
-                        styleMask: [.titled, .closable])
+                        styleMask: [.titled, .closable],
+                        hidesTitle: true)
     }
 
     func testPreviewImageLightAndDark() throws {
@@ -1003,13 +1007,15 @@ final class UISnapshotTests: XCTestCase {
                              size: NSSize,
                              named name: String,
                              title: String? = nil,
-                             styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable]) throws {
+                             styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable],
+                             hidesTitle: Bool = false) throws {
         for appearance in SnapshotAppearance.allCases {
             let image = try capture(view,
                                     size: size,
                                     appearance: appearance,
                                     title: title,
-                                    styleMask: styleMask)
+                                    styleMask: styleMask,
+                                    hidesTitle: hidesTitle)
             let url = try write(image, named: "\(name)-\(appearance.rawValue)")
             XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
         }
@@ -1019,7 +1025,8 @@ final class UISnapshotTests: XCTestCase {
                          size: NSSize,
                          appearance: SnapshotAppearance,
                          title: String? = nil,
-                         styleMask: NSWindow.StyleMask) throws -> NSImage {
+                         styleMask: NSWindow.StyleMask,
+                         hidesTitle: Bool = false) throws -> NSImage {
         let root = view
             .environment(\.colorScheme, appearance.colorScheme)
             .preferredColorScheme(appearance.colorScheme)
@@ -1031,6 +1038,10 @@ final class UISnapshotTests: XCTestCase {
                                     defer: false)
         window.isReleasedWhenClosed = false
         window.title = title ?? ""
+        if hidesTitle {
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+        }
         window.contentView = hosting
         hosting.frame = NSRect(origin: .zero, size: size)
         hosting.autoresizingMask = [.width, .height]

@@ -242,20 +242,31 @@ the window.
 
 ## Settings
 
-Five tabs, each one grouped `Form`, 520 pt wide:
+One window with a full-height sidebar of six panes on the left and one grouped
+`Form` on the right. There is no title bar header: the traffic lights sit over
+the sidebar and the content runs to the top edge. The window opens on the pane
+last used (`vNotes.settingsTab`) and stays resizable.
 
-| Tab | Holds | Symbol |
+| Pane | Holds | Symbol |
 |---|---|---|
 | General | Status bar, library, saving, restore defaults | `gearshape` |
 | Appearance | System / Light / Dark, Accent (System, Plum, Garnet, Ocean, Forest, Amber, Rose) | `paintpalette` |
 | Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
-| Speech | Voice model, voice, speed | `waveform` |
+| Speech | Voice model, voice, speed, sample | `waveform` |
+| Assistant | Providers, default provider, web search | `sparkles` |
 | Shortcuts | Every key command | `keyboard` |
 
-Rules that apply to every tab:
+Rules that apply to every pane:
 
+- The sidebar is a `List` with `.listStyle(.sidebar)` and one labeled row per
+  pane, with a few points of vertical padding so the rows breathe. The detail
+  pane fills the rest of the window.
+- The window is 720 pt wide at minimum, 760 by 620 by default. The detail pane
+  scrolls only when its content is taller than the window.
+- Actions are borderless `Label` buttons: a symbol plus text on a transparent
+  background. Destructive actions use `Color(nsColor: .systemRed)`. The one
+  exception is the single primary action in an empty state.
 - Settings apply at once. No Save, Apply, or Cancel.
-- The window reopens on the tab the person last used (`vNotes.settingsTab`).
 - Two to five non-visual choices are radio buttons; beyond that a menu `Picker`.
 - Accent uses a visual grid, max four cards per row. Each card is a mini window
   preview with the accent selection bar, the accent name, and an accent border

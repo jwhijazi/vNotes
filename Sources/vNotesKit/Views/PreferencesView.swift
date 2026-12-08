@@ -26,34 +26,29 @@ public struct PreferencesView: View {
     }
 
     public var body: some View {
-        TabView(selection: tabSelection) {
-            generalTab
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(SettingsTab.general)
-
-            appearanceTab
-                .tabItem { Label("Appearance", systemImage: "paintpalette") }
-                .tag(SettingsTab.appearance)
-
-            editorTab
-                .tabItem { Label("Editor", systemImage: "textformat") }
-                .tag(SettingsTab.editor)
-
-            speechTab
-                .tabItem { Label("Speech", systemImage: "waveform") }
-                .tag(SettingsTab.speech)
-
-            assistantTab
-                .tabItem { Label("Assistant", systemImage: "sparkles") }
-                .tag(SettingsTab.assistant)
-
-            shortcutsTab
-                .tabItem { Label("Shortcuts", systemImage: "keyboard") }
-                .tag(SettingsTab.shortcuts)
+        NavigationSplitView {
+            List(selection: tabSelection) {
+                ForEach(SettingsTab.allCases) { tab in
+                    Label(tab.title, systemImage: tab.systemImage)
+                        .padding(.vertical, 3)
+                        .tag(tab)
+                }
+            }
+            .listStyle(.sidebar)
+            .frame(width: 205)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detail
+                .toolbar(removing: .sidebarToggle)
         }
-        .frame(width: 520)
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 720, idealWidth: 760, minHeight: 520, idealHeight: 620)
         .background(WindowAccessor { window in
-            guard !initialFocusCleared, let window else { return }
+            guard let window else { return }
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.styleMask.insert(.fullSizeContentView)
+            guard !initialFocusCleared else { return }
             initialFocusCleared = true
             DispatchQueue.main.async {
                 window.makeFirstResponder(nil)
@@ -75,9 +70,25 @@ public struct PreferencesView: View {
 
     private var tabSelection: Binding<SettingsTab> {
         Binding(
-            get: { SettingsTab(rawValue: selectedTabRaw) ?? .general },
+            get: { currentTab },
             set: { selectedTabRaw = $0.rawValue }
         )
+    }
+
+    private var currentTab: SettingsTab {
+        SettingsTab(rawValue: selectedTabRaw) ?? .general
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch currentTab {
+        case .general: generalTab
+        case .appearance: appearanceTab
+        case .editor: editorTab
+        case .speech: speechTab
+        case .assistant: assistantTab
+        case .shortcuts: shortcutsTab
+        }
     }
 
     // MARK: - General
@@ -100,7 +111,7 @@ public struct PreferencesView: View {
                         .textSelection(.enabled)
                 }
 
-                Button("Show in Finder") {
+                SettingsActionButton(title: "Show in Finder", systemImage: "folder") {
                     NSWorkspace.shared.open(store.library.notesURL)
                 }
             }
@@ -132,14 +143,16 @@ public struct PreferencesView: View {
             Section("Reset") {
                 HStack {
                     Spacer()
-                    Button("Restore Defaults…", role: .destructive) {
+                    SettingsActionButton(title: "Restore Defaults…",
+                                         systemImage: "arrow.counterclockwise",
+                                         isDestructive: true) {
                         showResetConfirmation = true
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(height: 550, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Appearance
@@ -174,7 +187,7 @@ public struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 520, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var appearanceSelection: Binding<Appearance> {
@@ -225,7 +238,7 @@ public struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 360, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Speech
@@ -266,15 +279,15 @@ public struct PreferencesView: View {
                 .disabled(!speech.isInstalled)
 
                 LabeledContent("Sample") {
-                    Button {
+                    SettingsActionButton(
+                        title: isPlayingSample ? "Stop Sample" : "Play Sample",
+                        systemImage: isPlayingSample ? "stop.fill" : "play.fill"
+                    ) {
                         if isPlayingSample {
                             speech.stop()
                         } else {
                             playVoiceSample()
                         }
-                    } label: {
-                        Label(isPlayingSample ? "Stop Sample" : "Play Sample",
-                              systemImage: isPlayingSample ? "stop.fill" : "play.fill")
                     }
                     .help("Play a short sample with this voice and speed")
                     .disabled(!speech.isInstalled)
@@ -286,7 +299,7 @@ public struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 420, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { speech.refreshState() }
         .onDisappear {
             if isPlayingSample {
@@ -310,7 +323,8 @@ public struct PreferencesView: View {
     private var speechModelRow: some View {
         switch speech.state {
         case .notInstalled:
-            Button("Download Voice Model…") {
+            SettingsActionButton(title: "Download Voice Model…",
+                                 systemImage: "arrow.down.circle") {
                 speech.downloadModels()
             }
         case .downloading(let progress):
@@ -335,7 +349,9 @@ public struct PreferencesView: View {
                     Text(modelSizeText)
                         .foregroundStyle(.secondary)
                 }
-                Button("Remove Voice Model…", role: .destructive) {
+                SettingsActionButton(title: "Remove Voice Model…",
+                                     systemImage: "trash",
+                                     isDestructive: true) {
                     showRemoveModelConfirmation = true
                 }
             }
@@ -345,7 +361,10 @@ public struct PreferencesView: View {
                 Text(message)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button("Try Again…") { speech.downloadModels() }
+                SettingsActionButton(title: "Try Again…",
+                                     systemImage: "arrow.clockwise") {
+                    speech.downloadModels()
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -458,7 +477,7 @@ public struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 640, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Section footers read as descriptions, so they stay on the leading edge.
@@ -632,8 +651,32 @@ private struct AccentCard: View {
     }
 }
 
-enum SettingsTab: String {
+enum SettingsTab: String, CaseIterable, Identifiable {
     case general, appearance, editor, speech, assistant, shortcuts
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .appearance: return "Appearance"
+        case .editor: return "Editor"
+        case .speech: return "Speech"
+        case .assistant: return "Assistant"
+        case .shortcuts: return "Shortcuts"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .general: return "gearshape"
+        case .appearance: return "paintpalette"
+        case .editor: return "textformat"
+        case .speech: return "waveform"
+        case .assistant: return "sparkles"
+        case .shortcuts: return "keyboard"
+        }
+    }
 
     /// Where the selected tab is remembered, so the window reopens on it.
     static let storageKey = "vNotes.settingsTab"

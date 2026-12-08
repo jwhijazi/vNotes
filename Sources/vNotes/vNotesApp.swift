@@ -29,7 +29,8 @@ struct vNotesApp: App {
                 .themed()
                 .applyAppearance(themeStore.appearance)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 760, height: 620)
+        .windowResizability(.contentMinSize)
     }
 }
 

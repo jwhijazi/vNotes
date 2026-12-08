@@ -150,19 +150,23 @@ stay visible and are disabled. Context menus show no shortcuts.
 
 ## Settings
 
-The `Settings` scene, opened with Command-comma. Five tabs, each one grouped
-`Form`, 520 pt wide, sized to its content.
+The `Settings` scene, opened with Command-comma. A full-height sidebar lists six
+panes and the right pane is one grouped `Form` that fills the window. There is
+no title bar header; the content runs to the top edge. The window is resizable,
+720 pt wide at minimum and 760 by 620 by default.
 
-| Tab | Holds | Symbol |
+| Pane | Holds | Symbol |
 |---|---|---|
 | General | Status bar, library location, saving, restore defaults | `gearshape` |
 | Appearance | System / Light / Dark, Accent (System, Plum, Garnet, Ocean, Forest, Amber, Rose) | `paintpalette` |
 | Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
-| Speech | Voice model, voice, speed | `waveform` |
+| Speech | Voice model, voice, speed, sample | `waveform` |
+| Assistant | Providers, default provider, web search | `sparkles` |
 | Shortcuts | Every key command | `keyboard` |
 
 Settings apply at once. There is no Save, Apply, or Cancel button. The window
-reopens on the tab the person last used.
+reopens on the pane the person last used, and the sidebar always stays visible.
+Pane actions are borderless symbol-and-text buttons; destructive ones are red.
 
 ## Speech
 

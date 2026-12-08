@@ -19,15 +19,10 @@ struct AssistantSettingsView: View {
     var body: some View {
         Form {
             providersSection
-
-            if !store.providers.isEmpty {
-                defaultSection
-            }
-
             webSearchSection
         }
         .formStyle(.grouped)
-        .frame(height: 600, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(item: $editorRequest) { request in
             AssistantProviderEditor(store: store, provider: request.provider)
         }
@@ -58,29 +53,21 @@ struct AssistantSettingsView: View {
                     providerRow(provider)
                 }
 
-                Button("Add Provider…") {
+                SettingsActionButton(title: "Add Provider…", systemImage: "plus") {
                     editorRequest = .add
+                }
+
+                Picker("Default provider", selection: defaultProviderBinding) {
+                    ForEach(store.providers) { provider in
+                        Text("\(provider.name) · \(provider.kind.displayName)")
+                            .tag(provider.id as UUID?)
+                    }
                 }
             }
         } header: {
             Text("Providers")
         } footer: {
-            footerText("API keys are stored in the macOS Keychain. Local providers keep note text on this Mac; cloud providers receive only what you ask about.")
-        }
-    }
-
-    private var defaultSection: some View {
-        Section {
-            Picker("Default provider", selection: defaultProviderBinding) {
-                ForEach(store.providers) { provider in
-                    Text("\(provider.name) · \(provider.kind.displayName)")
-                        .tag(provider.id as UUID?)
-                }
-            }
-        } header: {
-            Text("Default")
-        } footer: {
-            footerText("The Assistant uses this provider for new requests. Each provider keeps its own model.")
+            footerText("API keys are stored in the macOS Keychain. Local providers keep note text on this Mac; cloud providers receive only what you ask about. New requests use the default provider, and each provider keeps its own model.")
         }
     }
 
@@ -112,7 +99,7 @@ struct AssistantSettingsView: View {
                         .autocorrectionDisabled()
                         .environment(\.layoutDirection, .leftToRight)
 
-                    Button("Save") {
+                    SettingsActionButton(title: "Save", systemImage: "checkmark") {
                         saveWebKey()
                     }
                     .disabled(webKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -128,16 +115,20 @@ struct AssistantSettingsView: View {
 
                     Spacer(minLength: 8)
 
-                    Button("Remove Key") {
+                    SettingsActionButton(title: "Remove Key",
+                                         systemImage: "trash",
+                                         isDestructive: true) {
                         webStore.removeKey(for: webStore.searchProvider)
                     }
-                    .controlSize(.small)
                 }
             }
 
             if let signup = webStore.searchProvider.signupURL {
-                Link("Get a \(webStore.searchProvider.displayName) API key", destination: signup)
-                    .controlSize(.small)
+                Link(destination: signup) {
+                    Label("Get a \(webStore.searchProvider.displayName) API key",
+                          systemImage: "key")
+                }
+                .controlSize(.small)
             }
 
             if let webKeyError {
@@ -175,8 +166,10 @@ struct AssistantSettingsView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            Button("Add Provider…") {
+            Button {
                 editorRequest = .add
+            } label: {
+                Label("Add Provider…", systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
         }
