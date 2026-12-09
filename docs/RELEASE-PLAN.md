@@ -35,7 +35,7 @@
 | 1 | Clean & audit the repo | ✅ Done — 2026-12-08 |
 | 2 | Harden the release build (local) | ✅ Done — 2026-12-08 |
 | 3 | Capture fresh visuals | ✅ Done — 2026-12-09 |
-| 4 | README rewrite + Ko-fi wiring | ⏳ Not started |
+| 4 | README rewrite + Ko-fi wiring | ✅ Done — 2026-12-09 |
 | 5 | Go public on GitHub | ⏳ Not started |
 | 6 | Publish Release v1.0.0 | ⏳ Not started |
 | 7 | After launch: automation & backlog | ⏳ Not started |
@@ -78,11 +78,11 @@
 
 ## Phase 4 — README rewrite + Ko-fi wiring
 
-- [ ] `[Me]` Rewrite `README.md`: centered hero + icon → badges (latest release, macOS 15+, MIT) → screenshot/GIF → **Download button** → Gatekeeper warning box → features (Write / Organize / Preview & Export / Read Aloud / Assistant / Privacy) → shortcuts → build from source → Support → Licence
-  - Key fix: features rewritten from the *actual current app* (Assistant, Kokoro speech, export, images/tables) — drop the old "tabs" claims
-- [ ] `[Me]` Add `.github/FUNDING.yml` → `ko_fi: jwhijazi` (makes GitHub show the ♥ Sponsor button on the repo)
-- [ ] `[Me]` Add `.github/ISSUE_TEMPLATE/` (bug + feature) and a short `CONTRIBUTING.md`
-- [ ] `[You]` Ko-fi polish: update bio to mention vNotes; confirm **PayPal/Stripe is connected** in Ko-fi Settings → Payments (test coffee — verify payouts work *before* announcing)
+- [x] `[Me]` Rewrite `README.md`: centered hero + icon → badges (latest release, macOS 15+, MIT) → screenshot/GIF → **Download button** → Gatekeeper warning box → features (Write / Organize / Preview & Export / Read Aloud / Assistant / Privacy) → shortcuts → build from source → Support → Licence — 2026-12-09
+  - Key fix: features rewritten from the *actual current app* (Assistant, Kokoro speech, export, images/tables) — drop the old "tabs" claims. All 8 image refs verified present; renders clean via pandoc.
+- [x] `[Me]` Add `.github/FUNDING.yml` → `ko_fi: jwhijazi` (makes GitHub show the ♥ Sponsor button on the repo); YAML validated — 2026-12-09
+- [x] `[Me]` Add `.github/ISSUE_TEMPLATE/` (bug + feature + `config.yml` with Ko-fi contact link) and a short `CONTRIBUTING.md` — 2026-12-09
+- [x] `[You]` Ko-fi polish: update bio to mention vNotes; confirm **PayPal/Stripe is connected** in Ko-fi Settings → Payments — Jalal confirmed done 2026-12-09
 - 🚪 **Approval gate:** Jalal reviews rendered README/preview → approve → commit + push
 
 ## Phase 5 — Go public on GitHub
@@ -119,3 +119,6 @@
 | 2026-12-09 | Phase 3 captures received, retake needed | All 6 shots + `demo.mov` (24s, 2654×1752) received as .tiff and inspected. Stills need one fix: the Phase-3 instruction text pasted at the demo note's bottom ("Press ⌘,… / How to shoot a window…") shows in editor/preview/link-preview/assistant/dark shots — Jalal to delete those 3 lines from the demo note and retake those 5 (hide Inspector ⌃⌘I for cleaner hero). `speech` shot is reusable with a crop to the Settings sheet. `demo.mov` is clean as-is (separate dark-mode demo: typing → ⇧⌘R preview → Read Aloud waveform) — will convert to GIF via AVFoundation (no ffmpeg on this Mac). |
 | 2026-12-09 | Phase 3 retakes + processing done | Jalal deleted the instruction lines and retook 5 shots (Inspector hidden); all inspected clean. Finals in `docs/images/`: `editor-light/preview-light/link-preview/assistant-light/editor-dark.png` (1800px, ~900 KB each), `speech.png` (cropped 1505×1237, 148 KB), `demo.gif` (960×634, 240 frames @10fps looping, 265 KB). Stale `editor.png` deleted; .tiff/.mov originals in `~/.Trash/vnotes-phase3-originals-2026-12-09/`. **Awaiting approval to commit + push.** |
 | 2026-12-09 | Phase 3 approved & pushed | Jalal approved the gate; committed and pushed to `origin/main`. Phase 3 ✅ Done. |
+| 2026-12-09 | Phase 4 docs done (pending Jalal) | New `README.md` (hero icon `docs/images/app-icon.png` generated from the built `.icns`, demo GIF, download + Gatekeeper warning, feature sections with fresh screenshots, shortcuts, licence), `.github/FUNDING.yml` (`ko_fi: jwhijazi`), issue templates + `config.yml`, `CONTRIBUTING.md`. Verified: all image/link targets exist, pandoc renders clean, YAML parses. Ko-fi bio supplied to Jalal — his paste + PayPal/Stripe check still pending. **Awaiting approval to commit + push.** |
+| 2026-12-09 | Ko-fi updated by Jalal | Bio pasted mentioning vNotes; PayPal/Stripe confirmed connected. |
+| 2026-12-09 | Phase 4 approved & pushed | Jalal said "kofi done, commit this phase"; committed and pushed to `origin/main`. Phase 4 ✅ Done. |
