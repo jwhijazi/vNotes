@@ -37,7 +37,7 @@
 | 3 | Capture fresh visuals | ✅ Done — 2026-12-09 |
 | 4 | README rewrite + Ko-fi wiring | ✅ Done — 2026-12-09 |
 | 5 | Go public on GitHub | ✅ Done — 2026-12-09 |
-| 6 | Publish Release v1.0.0 | ⏳ Not started |
+| 6 | Publish Release v1.0.0 | ✅ Done — 2026-12-09 |
 | 7 | After launch: automation & backlog | ⏳ Not started |
 
 ---
@@ -93,10 +93,10 @@
 
 ## Phase 6 — Publish Release v1.0.0 (manual first time)
 
-- [ ] `[Me]` Build final release DMG + checksum; draft release notes (Highlights / Install + Gatekeeper / Requirements / Known limitations: ad-hoc)
-- [ ] `[You]` Create tag + draft Release on GitHub, attach `vNotes-1.0.0.dmg` + `SHA256SUMS.txt`, publish
-- [ ] `[Together]` Smoke test as a stranger: follow README download link → install → right-click open → first note → quit/reopen
-- [ ] `[You]` Post on Ko-fi ("vNotes 1.0 is out — free for macOS") and anywhere else
+- [x] `[Me]` Build final release DMG + checksum; draft release notes (Highlights / Install + Gatekeeper / Requirements / Known limitations: ad-hoc) — clean rebuild at `1c0304f`: `vNotes-1.0.0-arm64.dmg` (8.8 MB, SHA-256 `7b4f9dc8…cb0`, `shasum -c` OK); `swift test` All tests passed; DMG mount/launch/⌘N smoke test passed (temp note removed, user's running instance untouched) — 2026-12-09
+- [x] `[You]` Create tag + draft Release on GitHub, attach `vNotes-1.0.0-arm64.dmg` + `SHA256SUMS.txt`, publish — `v1.0.0` published 2026-12-09 (API: not draft, not prerelease; assets 9,253,911-byte DMG + checksums) — 2026-12-09
+- [x] `[Together]` Smoke test as a stranger: follow README download link → install → right-click open → first note → quit/reopen — downloaded public assets, `shasum -c` OK and byte-identical to local build (`7b4f9dc8…cb0`, matches API digest), mounted + launched copied app, ⌘N created note file (temp cleaned) — 2026-12-09
+- [x] `[You]` Post on Ko-fi ("vNotes 1.0 is out — free for macOS") and anywhere else — Jalal confirmed posted 2026-12-09
 
 ## Phase 7 — After launch (do not block v1.0.0 on these)
 
@@ -125,3 +125,6 @@
 | 2026-12-09 | Pre-Phase 5 cleanup | Per Jalal's decision: `AGENTS.md` untracked (`git rm --cached`) + gitignored — agent instructions stay local; `CONTRIBUTING.md` covers public contributors. Tracked-file audit + full-history secret scan otherwise clean. |
 | 2026-12-09 | Phase 5 visibility flipped + verified (Sponsor pending) | Jalal set repo Public + About/topics. Logged-out API confirms: `private:false`, MIT (`spdx_id: MIT`), description + 8 topics, community profile detects README/LICENSE/CONTRIBUTING; rendered page shows README images + 2 Ko-fi links. GitHub ♥ Sponsor button absent (`showSponsorButton:false`) — GitHub docs require Settings ▸ General ▸ Features ▸ Sponsorships enabled; handed back to Jalal to toggle. |
 | 2026-12-09 | Phase 5 Sponsor button verified | Jalal enabled Sponsorships (existing `FUNDING.yml` with `ko_fi: jwhijazi` confirmed unchanged on `main`). Logged-out refetch: `showSponsorButton:true`, heart icon + `sponsor-button` "Sponsor jwhijazi/vNotes" present. Phase 5 ✅ Done. |
+| 2026-12-09 | Phase 6 build + smoke test done | Final clean rebuild at `1c0304f` (the commit to tag `v1.0.0`): DMG 8.8 MB + `SHA256SUMS.txt` verify OK; codesign valid, arm64, plist 1.0.0 / macOS 15.0; `swift test` All tests passed; isolated DMG-copy launch + ⌘N note creation verified (temp `Untitled 17.md` removed). Release notes drafted for Jalal — **awaiting his tag/publish on GitHub**. |
+| 2026-12-09 | Phase 6 published + stranger-verified | Jalal published `v1.0.0` (2026-12-09T18:54Z). Public assets downloaded fresh: DMG SHA-256 `7b4f9dc8…cb0` matches `SHA256SUMS.txt`, the local build, and the GitHub asset digest; mounted, launched, ⌘N note creation verified (temp cleaned). Only remaining Phase 6 task: Jalal's Ko-fi announcement post. |
+| 2026-12-09 | Phase 6 complete | Jalal posted the Ko-fi announcement. Phase 6 ✅ Done — **vNotes 1.0.0 is publicly released**. Remaining plan items are Phase 7 (post-launch backlog, optional). |
