@@ -36,7 +36,7 @@
 | 2 | Harden the release build (local) | ✅ Done — 2026-12-08 |
 | 3 | Capture fresh visuals | ✅ Done — 2026-12-09 |
 | 4 | README rewrite + Ko-fi wiring | ✅ Done — 2026-12-09 |
-| 5 | Go public on GitHub | ⏳ Not started |
+| 5 | Go public on GitHub | ✅ Done — 2026-12-09 |
 | 6 | Publish Release v1.0.0 | ⏳ Not started |
 | 7 | After launch: automation & backlog | ⏳ Not started |
 
@@ -87,9 +87,9 @@
 
 ## Phase 5 — Go public on GitHub
 
-- [ ] `[You]` GitHub → repo Settings → change visibility to **Public** (only after Phases 1–4 are pushed — order matters)
-- [ ] `[You]` Set repo **About**: description ("A calm, fast Markdown note editor for macOS — plain files, no account, works offline") + topics (`macos`, `swift`, `markdown`, `notes`)
-- [ ] `[Together]` Verify in an incognito/private window: README renders, Ko-fi badge + Sponsor button work, MIT licence detected in sidebar
+- [x] `[You]` GitHub → repo Settings → change visibility to **Public** (only after Phases 1–4 are pushed — order matters) — 2026-12-09
+- [x] `[You]` Set repo **About**: description + topics (`macos`, `swift`, `swiftui`, `markdown`, `notes-app`, `productivity`, `open-source`, `apple-silicon`) — API-confirmed 2026-12-09
+- [x] `[Together]` Verify in an incognito/private window: README renders ✅, Ko-fi badges ✅ (2 rendered links), MIT licence detected ✅ (API `spdx_id: MIT` + sidebar), ♥ **Sponsor button live** ✅ (after enabling Settings ▸ General ▸ Features ▸ Sponsorships; logged-out fetch shows `showSponsorButton:true` + `sponsor-button` "Sponsor jwhijazi/vNotes") — 2026-12-09
 
 ## Phase 6 — Publish Release v1.0.0 (manual first time)
 
@@ -123,3 +123,5 @@
 | 2026-12-09 | Ko-fi updated by Jalal | Bio pasted mentioning vNotes; PayPal/Stripe confirmed connected. |
 | 2026-12-09 | Phase 4 approved & pushed | Jalal said "kofi done, commit this phase"; committed and pushed to `origin/main`. Phase 4 ✅ Done. |
 | 2026-12-09 | Pre-Phase 5 cleanup | Per Jalal's decision: `AGENTS.md` untracked (`git rm --cached`) + gitignored — agent instructions stay local; `CONTRIBUTING.md` covers public contributors. Tracked-file audit + full-history secret scan otherwise clean. |
+| 2026-12-09 | Phase 5 visibility flipped + verified (Sponsor pending) | Jalal set repo Public + About/topics. Logged-out API confirms: `private:false`, MIT (`spdx_id: MIT`), description + 8 topics, community profile detects README/LICENSE/CONTRIBUTING; rendered page shows README images + 2 Ko-fi links. GitHub ♥ Sponsor button absent (`showSponsorButton:false`) — GitHub docs require Settings ▸ General ▸ Features ▸ Sponsorships enabled; handed back to Jalal to toggle. |
+| 2026-12-09 | Phase 5 Sponsor button verified | Jalal enabled Sponsorships (existing `FUNDING.yml` with `ko_fi: jwhijazi` confirmed unchanged on `main`). Logged-out refetch: `showSponsorButton:true`, heart icon + `sponsor-button` "Sponsor jwhijazi/vNotes" present. Phase 5 ✅ Done. |
