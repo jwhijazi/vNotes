@@ -34,7 +34,7 @@
 | 0 | Decisions | ✅ Done — 2026-12-08 |
 | 1 | Clean & audit the repo | ✅ Done — 2026-12-08 |
 | 2 | Harden the release build (local) | ✅ Done — 2026-12-08 |
-| 3 | Capture fresh visuals | ⏳ Not started |
+| 3 | Capture fresh visuals | ✅ Done — 2026-12-09 |
 | 4 | README rewrite + Ko-fi wiring | ⏳ Not started |
 | 5 | Go public on GitHub | ⏳ Not started |
 | 6 | Publish Release v1.0.0 | ⏳ Not started |
@@ -66,9 +66,15 @@
 
 ## Phase 3 — Capture fresh visuals
 
-- [ ] `[You]` Capture from the **live app** (not snapshots — they flatten materials): editor (light), Markdown preview, Assistant panel, Read Aloud/Speech settings, link-preview card
-- [ ] `[You]` *(optional, high-value)* 20–30s screen recording: type → ⇧⌘R preview → press Read Aloud (assistant advises on crop/compress for GitHub)
-- [ ] `[Me]` Replace stale `docs/images/editor.png` + `link-preview.png`; resize/optimize all images
+- [x] `[You]` Capture from the **live app** (not snapshots — they flatten materials), saved into `docs/images/` with these exact names — 2026-12-09:
+  - [x] `editor-light.png` — hero shot: demo note in the source editor, live Markdown styling visible
+  - [x] `preview-light.png` — same note after ⇧⌘R (rendered view)
+  - [x] `link-preview.png` — hover card over an HTTPS link (replaces stale one)
+  - [x] `assistant-light.png` — Assistant panel (⌥⌘A) with a question + answer about the demo note (never capture an API-key field)
+  - [x] `speech.png` — Settings ▸ Speech pane (assistant cropped the sheet from the full-window capture)
+  - [x] *(optional)* `editor-dark.png` — same as hero, Dark appearance
+- [x] `[You]` *(optional, high-value)* 20–30s screen recording saved as `docs/images/demo.mov`: type → ⇧⌘R preview → press Read Aloud — supplied (24s dark-mode demo), converted by assistant — 2026-12-09
+- [x] `[Me]` Replace stale `docs/images/editor.png` + `link-preview.png`; resize/optimize all images (1800px PNGs; speech cropped to the Settings sheet); convert recording to `demo.gif` (960×634, 240 frames, 10 fps, 265 KB) via an AVFoundation exporter (no ffmpeg on this Mac). Originals (.tiff/.mov) + stale `editor.png` moved to `~/.Trash/vnotes-phase3-originals-2026-12-09/` — 2026-12-09
 
 ## Phase 4 — README rewrite + Ko-fi wiring
 
@@ -109,3 +115,7 @@
 | 2026-12-08 | Phase 2 architecture decision | Universal build fails inside KokoroCoreML on x86_64 under SDK 27 (`Float16` errors; x86_64 deprecated for macOS 27.2 target). Jalal chose: **ship Apple-silicon-only v1** (`vNotes-1.0.0-arm64.dmg`, disclosed in Read-me/README); Intel = backlog. |
 | 2026-12-08 | Phase 2 tasks done | Clean release build OK (`vNotes-1.0.0-arm64.dmg`, 8.8 MB, `SHA256SUMS.txt` verifies, codesign valid, plist 1.0.0 / min macOS 15.0); DMG contents + Read-me verified mounted; isolated launch OK, live ⌘N created note file + sidecar (temp `Untitled 15.md` removed; older `work/Untitled 15.md` untouched; user's running instance left alone); `swift test` **All tests passed** (428 passed, 3 skipped; one transient `AssistantChatStoreTests` timeout flake under full-suite load — passed isolated and on full rerun). **Awaiting approval to commit + push.** |
 | 2026-12-08 | Phase 2 approved & pushed | Jalal approved the gate; committed and pushed to `origin/main`. Phase 2 ✅ Done. |
+| 2026-12-09 | Phase 3 started | Shot list issued to Jalal (hero editor, preview, link-preview card, Assistant, Speech; optional dark + GIF). Existing `docs/images/`: stale `editor.png` (2000×1424) + `link-preview.png` (784×544), both from Dec 2 — to be replaced. |
+| 2026-12-09 | Phase 3 captures received, retake needed | All 6 shots + `demo.mov` (24s, 2654×1752) received as .tiff and inspected. Stills need one fix: the Phase-3 instruction text pasted at the demo note's bottom ("Press ⌘,… / How to shoot a window…") shows in editor/preview/link-preview/assistant/dark shots — Jalal to delete those 3 lines from the demo note and retake those 5 (hide Inspector ⌃⌘I for cleaner hero). `speech` shot is reusable with a crop to the Settings sheet. `demo.mov` is clean as-is (separate dark-mode demo: typing → ⇧⌘R preview → Read Aloud waveform) — will convert to GIF via AVFoundation (no ffmpeg on this Mac). |
+| 2026-12-09 | Phase 3 retakes + processing done | Jalal deleted the instruction lines and retook 5 shots (Inspector hidden); all inspected clean. Finals in `docs/images/`: `editor-light/preview-light/link-preview/assistant-light/editor-dark.png` (1800px, ~900 KB each), `speech.png` (cropped 1505×1237, 148 KB), `demo.gif` (960×634, 240 frames @10fps looping, 265 KB). Stale `editor.png` deleted; .tiff/.mov originals in `~/.Trash/vnotes-phase3-originals-2026-12-09/`. **Awaiting approval to commit + push.** |
+| 2026-12-09 | Phase 3 approved & pushed | Jalal approved the gate; committed and pushed to `origin/main`. Phase 3 ✅ Done. |
