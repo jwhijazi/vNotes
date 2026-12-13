@@ -126,6 +126,40 @@ public enum MarkdownSpeech {
         flushParagraph()
         return blocks.joined(separator: "\n\n")
     }
+    /// The spoken form of the rendered preview.
+    ///
+    /// The preview already dropped Markdown syntax, so this only replaces the
+    /// fenced blocks the preview drew as panels, removes picture placeholders
+    /// and attachment characters, and gives each block a natural pause.
+    public static func prose(fromRendered text: String, skipping ranges: [NSRange]) -> String {
+        let masked = NSMutableString(string: text)
+        for range in ranges.sorted(by: { $0.location > $1.location }) {
+            guard NSMaxRange(range) <= masked.length else { continue }
+            masked.replaceCharacters(in: range, with: "\n\n")
+        }
+
+        var blocks: [String] = []
+        for line in (masked as String).components(separatedBy: "\n") {
+            let clean = line
+                .replacingOccurrences(of: "\u{FFFC}", with: " ")
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            guard !clean.isEmpty, !isRenderedPlaceholder(clean) else { continue }
+            blocks.append(clean)
+        }
+        return blocks.joined(separator: "\n\n")
+    }
+
+    private static let renderedPlaceholders = [
+        "Remote image:",
+        "Image not found:",
+        "Image can't be opened:"
+    ]
+
+    private static func isRenderedPlaceholder(_ line: String) -> Bool {
+        renderedPlaceholders.contains { line.hasPrefix($0) }
+    }
+
     /// The spoken form of one line of Markdown, without its block markers.
     public static func inline(_ text: String) -> String {
         var result = ""
@@ -178,6 +212,12 @@ public enum MarkdownSpeech {
                         index = text.index(after: after)
                         continue
                     }
+                }
+
+                // Highlight markers are dropped; single equals signs stay.
+                if character == "=", text[index...].hasPrefix("==") {
+                    index = text.index(index, offsetBy: 2)
+                    continue
                 }
 
                 // Emphasis markers: drop them, keep the words.

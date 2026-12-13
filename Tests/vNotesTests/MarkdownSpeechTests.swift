@@ -172,4 +172,71 @@ final class MarkdownSpeechTests: XCTestCase {
             XCTAssertFalse(prose.contains(marker), "prose still contains \(marker)")
         }
     }
+
+    func testRenderedProseSkipsTheCodeBlocksThePreviewDrew() {
+        let text = "Intro.\n\nlet x = 42\n\nOutro."
+        let code = (text as NSString).range(of: "let x = 42")
+        let prose = MarkdownSpeech.prose(fromRendered: text, skipping: [code])
+        XCTAssertEqual(prose, "Intro.\n\nOutro.")
+    }
+
+    func testRenderedProseDropsPicturePlaceholdersAndAttachments() {
+        let text = "A tap \u{FFFC} here.\nRemote image: A tap\nImage not found: a.png\nAfter."
+        let prose = MarkdownSpeech.prose(fromRendered: text, skipping: [])
+        XCTAssertEqual(prose, "A tap here.\n\nAfter.")
+    }
+}
+
+@MainActor
+final class PreviewReadPositionTests: XCTestCase {
+    private func makePreview(_ text: String) -> LinkPreviewTextView {
+        let textView = LinkPreviewTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+        textView.string = text
+        return textView
+    }
+
+    func testNoClickReadsTheWholePreview() throws {
+        let preview = makePreview("One\n\nTwo")
+        let controller = EditorController()
+        controller.attachPreview(preview)
+
+        let speech = try XCTUnwrap(controller.previewSpeechText)
+        XCTAssertEqual(speech.text, "One\n\nTwo")
+        XCTAssertTrue(speech.codeBlockRanges.isEmpty)
+    }
+
+    func testReadingBarStartsTheSpeechAtItsOffset() throws {
+        let preview = makePreview("One\n\nTwo\n\nThree")
+        let controller = EditorController()
+        controller.attachPreview(preview)
+
+        preview.readPositionOffset = 5
+
+        let speech = try XCTUnwrap(controller.previewSpeechText)
+        XCTAssertEqual(speech.text, "Two\n\nThree")
+    }
+
+    func testCodeRangesAreRebasedToTheSpokenSlice() throws {
+        let preview = makePreview("One\n\nTwo\n\nThree")
+        preview.codeBlockRanges = [NSRange(location: 5, length: 3)]
+        let controller = EditorController()
+        controller.attachPreview(preview)
+
+        preview.readPositionOffset = 3
+
+        let speech = try XCTUnwrap(controller.previewSpeechText)
+        XCTAssertEqual(speech.text, "\n\nTwo\n\nThree")
+        XCTAssertEqual(speech.codeBlockRanges, [NSRange(location: 2, length: 3)])
+    }
+
+    func testReadingFromTheEndFallsBackToTheWholeNote() throws {
+        let preview = makePreview("One\n\nTwo")
+        let controller = EditorController()
+        controller.attachPreview(preview)
+
+        preview.readPositionOffset = (preview.string as NSString).length
+
+        let speech = try XCTUnwrap(controller.previewSpeechText)
+        XCTAssertEqual(speech.text, "One\n\nTwo")
+    }
 }

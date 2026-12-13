@@ -21,6 +21,7 @@ swift test             # unit + UI snapshot tests — this is the gate
 - **Notes are plain `.md`/`.txt` files.** Tags live in hidden sidecars; never store metadata by modifying note text, and don't change the library file format.
 - **Tests must never touch the real library.** Use a temporary `LibraryStore(rootURL:)` in unit tests, never `~/Library/Application Support/vNotes`.
 - **Keep the Mac look native:** system materials and standard controls, semantic colors via `Palette` (no hard-coded hex), one accent at a time — see `docs/BRIEF.md` and `design/DESIGN-SYSTEM.md`.
+- **Voice models are not source.** Do not commit model weights or zips; Kokoro and Phonon download on demand. Phonon 40M is CC BY-NC 4.0 (non-commercial), and its voices are Apache 2.0 — see `THIRD_PARTY_NOTICES.md`.
 - **For UI changes**, include screenshots in both Light and Dark appearances.
 
 ## Pull requests

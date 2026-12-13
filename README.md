@@ -33,7 +33,7 @@
 ## Download
 
 <p align="center">
-  <a href="https://github.com/jwhijazi/vNotes/releases/latest"><img src="https://img.shields.io/badge/Download_for_macOS-vNotes--1.0.0--arm64.dmg-2ea44f?style=for-the-badge" alt="Download vNotes for macOS"></a>
+  <a href="https://github.com/jwhijazi/vNotes/releases/latest"><img src="https://img.shields.io/badge/Download_for_macOS-vNotes--1.1.0--arm64.dmg-2ea44f?style=for-the-badge" alt="Download vNotes for macOS"></a>
 </p>
 
 - **Requires:** an Apple silicon Mac (M1 or later) running **macOS 15 (Sequoia)** or later
@@ -54,7 +54,7 @@ Then drag `vNotes` from the disk image into **Applications** and you're set.
 
 ### Write
 
-Native macOS editing — real undo, find & replace, and spell checking (the editor is built on `NSTextView`, not a web view). Live Markdown styling dims the markers and bolds headings while you type, and renders links, lists, tables, and code inline. Autosave keeps every keystroke safe, with the previous version kept in history.
+Native macOS editing — real undo, find & replace, and spell checking (the editor is built on `NSTextView`, not a web view). Live Markdown styling dims the markers and bolds headings while you type, and renders links, lists, tables, and code inline. Use `==text==` for the one warm highlight tone (`⇧⌘H`). Autosave keeps every keystroke safe, with the previous version kept in history.
 
 <p align="center">
   <img src="docs/images/editor-light.png" width="840" alt="vNotes editor with live Markdown styling">
@@ -62,7 +62,7 @@ Native macOS editing — real undo, find & replace, and spell checking (the edit
 
 ### Preview & links
 
-One shortcut (`⇧⌘R`) flips between source and a clean rendered preview — headings, tables, and images included. Hover any HTTPS link for a preview card with the page's title, description, and site. (Link fetching is HTTPS-only, cookie-free, and capped — nothing executes.)
+One shortcut (`⇧⌘R`) flips between source and a clean rendered preview — headings, tables, highlights, and images included. Hover any HTTPS link for a preview card with the page's title, description, and site. Select text in the preview to ask the Assistant about it. (Link fetching is HTTPS-only, cookie-free, and capped — nothing executes.)
 
 <p align="center">
   <img src="docs/images/preview-light.png" width="840" alt="vNotes rendered Markdown preview">
@@ -78,7 +78,7 @@ A library on the left: folders (drag a note onto a folder to file it), tags with
 
 ### Read aloud
 
-vNotes can read a note to you with an on-device neural voice (Kokoro-82M on CoreML). The model (~110 MB) downloads once from Settings ▸ Speech and then works fully offline: 28 American and British voices, 0.5×–2× speed, Markdown syntax stripped and code blocks skipped before reading.
+vNotes can read a note to you with an on-device neural voice. **Kokoro 82M** is the English default: 28 American and British voices, 0.5×–2× speed, about 100 MB, downloaded once from Settings ▸ Speech and fully offline afterwards. **Phonon 40M** adds French, German, Spanish, Portuguese, and Arabic in two bundles of about 90–94 MB each (roughly twice that on disk after Core ML compiles them). Phonon bakes its speaking pace into the model file, so the Speed slider is Kokoro-only. Markdown syntax is stripped and code blocks are skipped before reading. The Phonon models are CC BY-NC 4.0 (non-commercial); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <p align="center">
   <img src="docs/images/speech.png" width="560" alt="Settings Speech pane: on-device voice model, voice picker, speed, and sample playback">
@@ -94,6 +94,7 @@ Ask questions about the note you're reading (a selection, or the whole note), or
 
 ### More
 
+- **New Note from Web Page…** — turn an HTTPS article into a Markdown note (`⇧⌘O`), save its pictures beside the note, and add a Source line; optionally let the Assistant keep only the important parts
 - **Images** — insert a picture (or an HTTPS image link) and vNotes stores it beside the note in a hidden `.Note.assets/` folder; missing images can be relocated, unused ones cleaned up
 - **Tables** — insert and edit Markdown tables visually (`⌃⌘T`)
 - **Export** — PDF (preview styling), HTML (semantic, local images embedded), or plain text
@@ -123,6 +124,8 @@ Tags are stored next to each note in a hidden sidecar, e.g. `Sprint 12.md` gets 
 |---|---|
 | ⌘N | New note |
 | ⌥⌘N | New note with Assistant… |
+| ⇧⌘O | New note from Web Page… |
+| ⇧⌘H | Highlight selection |
 | ⌘O | Open file… |
 | ⌘S / ⇧⌘S | Save / Save As… |
 | ⌘W / ⇧⌘W | Close tab / close window |
@@ -153,10 +156,10 @@ swift test                  # unit + UI snapshot tests
 | Artifact | What it is |
 |---|---|
 | `vNotes.app` | The app bundle (ad-hoc signed) |
-| `vNotes-1.0.0-arm64.dmg` | Disk image with the app and an `/Applications` link |
+| `vNotes-1.1.0-arm64.dmg` | Disk image with the app and an `/Applications` link |
 | `SHA256SUMS.txt` | Checksum of the disk image |
 
-The disk image is Apple-silicon-only for v1 (the Kokoro speech dependency doesn't compile for Intel under the current SDK yet — Intel support is on the roadmap).
+The disk image is Apple-silicon-only for v1 (the speech engines, Kokoro and Phonon, are arm64-only — Intel support is on the roadmap).
 
 ## Support vNotes
 
@@ -174,11 +177,11 @@ No pressure — the app is yours either way. ⭐ on the repo and bug reports are
 Sources/
   vNotes/          the @main SwiftUI app (window/scene wiring only)
   vNotesKit/       models, services, AppKit editor, and views
-    Models/        NoteDocument, NoteStore, Preferences, speech voices
-    Services/      library, folders, tags, snapshots, search, Markdown, speech
+    Models/        NoteDocument, NoteStore, Preferences, SpeechModel
+    Services/      library, folders, tags, snapshots, search, Markdown, speech (Kokoro + Phonon)
     Editor/        NSTextView bridge, live Markdown styling, find/replace
     Assistant/     BYO-provider chat, note generation, Keychain secrets
-    Web/           link previews, web-page fetching for the Assistant
+    Web/           link previews, web-page import and fetching
     Views/         sidebar, tabs, editor, preview, history, settings
 Tests/vNotesTests/ unit tests + offscreen UI snapshots
 Scripts/           build.sh, run.sh, Info.plist
@@ -190,4 +193,4 @@ SwiftUI's `TextEditor` on macOS doesn't expose native find/replace, a real undo 
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE). Third-party components and provider marks are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (speech weights: Apache-2.0; provider logos: CC0 collection, trademarks belong to their owners — vNotes is not endorsed by any provider it connects to).
+MIT — see [LICENSE](LICENSE). Third-party components and provider marks are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (Kokoro speech weights: Apache-2.0; Phonon speech weights: CC BY-NC 4.0, non-commercial; provider logos: CC0 collection, trademarks belong to their owners — vNotes is not endorsed by any provider it connects to).

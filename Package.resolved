@@ -1,4 +1,5 @@
 {
+  "originHash" : "0d7f09f98bbdb94761503a4c9401a7f12cdd70a2de6f0a159a1f9e46b9e01432",
   "pins" : [
     {
       "identity" : "cbor",
@@ -35,7 +36,25 @@
         "revision" : "1ed781e05fba7b4042212aecb6124a3aab83ce45",
         "version" : "0.4.0"
       }
+    },
+    {
+      "identity" : "xn-ptts",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/gradium-ai/xn-ptts.git",
+      "state" : {
+        "revision" : "8ca8cb0bb553eea63c2fa5c14646beffa6b67086",
+        "version" : "0.8.5"
+      }
+    },
+    {
+      "identity" : "zipfoundation",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/weichsel/ZIPFoundation.git",
+      "state" : {
+        "revision" : "e7048f0569f0ba37df26f8357f560b9d25e9a284",
+        "version" : "0.9.21"
+      }
     }
   ],
-  "version" : 2
+  "version" : 3
 }

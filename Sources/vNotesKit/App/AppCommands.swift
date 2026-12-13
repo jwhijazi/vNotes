@@ -34,6 +34,12 @@ public struct AppCommands: Commands {
             .keyboardShortcut("n", modifiers: [.option, .command])
             .disabled(store == nil)
 
+            Button("New Note from Web Page…") {
+                store?.beginWebNote()
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(store == nil)
+
             Divider()
 
             Button("Open…") {
@@ -292,6 +298,12 @@ public struct AppCommands: Commands {
             Toggle("Markdown Preview", isOn: previewBinding)
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(store == nil)
+
+            Button("Highlight") {
+                store?.editor.toggleHighlight()
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .disabled(document == nil || store?.isPreviewEnabled == true)
 
             Button("Insert Table…") {
                 store?.editor.beginTableInsertionAtCaret()

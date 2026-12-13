@@ -100,16 +100,18 @@ private final class PlaybackEnd: @unchecked Sendable {
 
 /// Reads the current note out loud with a neural voice.
 ///
-/// The engine is Kokoro-82M running on CoreML. The models are downloaded on
-/// demand from Settings, so the app ships without them and stays small.
+/// Kokoro-82M and Phonon 40M both run on CoreML. Kokoro is the English
+/// default; Phonon adds French, German, Spanish, Portuguese, and Arabic. The
+/// models are downloaded on demand from Settings, so the app ships without
+/// them and stays small.
 ///
-/// Synthesis runs off the main thread. The first run loads and warms up the
-/// CoreML models, which takes a few seconds.
+/// Synthesis runs off the main thread. The first Phonon run compiles its CoreML
+/// models, which takes longer than later loads.
 @MainActor
 public final class SpeechService: ObservableObject {
     public static let shared = SpeechService()
 
-    /// What the service is doing right now.
+    /// What the service is doing with the active model right now.
     public enum State: Equatable {
         /// The models are not downloaded yet.
         case notInstalled
@@ -132,44 +134,115 @@ public final class SpeechService: ObservableObject {
     /// being read. Nil when the speech was not started from a note.
     @Published public private(set) var speakingNoteURL: URL?
 
+    /// The model `state` describes.
+    @Published public private(set) var activeModelID: String?
+
     private var downloadTask: Task<Void, Never>?
     private var playbackTask: Task<Void, Never>?
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
 
-    /// The directory the models live in. It sits in Application Support, so
-    /// the app never carries the model in its bundle.
-    public var modelDirectory: URL {
-        KokoroBridge.defaultModelDirectory
-    }
-
-    /// Whether the models are on disk.
-    public var isInstalled: Bool {
-        KokoroBridge.modelsInstalled(at: modelDirectory)
-    }
+    /// Disk checks and `bundle.json` reads are cached. The toolbar reads
+    /// `isInstalled` and the voice list while the person types, so this keeps
+    /// the editor from touching the model directory on every keystroke.
+    private var installedCache: [String: Bool] = [:]
+    private var voiceCache: [String: [SpeechVoice]] = [:]
 
     private init() {
-        state = isInstalled ? .ready : .notInstalled
+        refreshState(for: Preferences.shared.selectedSpeechModel)
     }
 
-    /// Brings `state` back in line with what is on disk.
-    public func refreshState() {
+    // MARK: - Models
+
+    /// Whether `model` is on disk.
+    public func isInstalled(_ model: SpeechModel) -> Bool {
+        if let cached = installedCache[model.id] {
+            return cached
+        }
+        let installed: Bool
+        switch model.engine {
+        case .kokoro:
+            installed = KokoroBridge.modelsInstalled(at: model.directory)
+        case .phonon:
+            installed = PhononBridge.modelsInstalled(at: model.directory)
+        }
+        installedCache[model.id] = installed
+        return installed
+    }
+
+    /// The voices `model` can read with. Phonon voices live in the model
+    /// bundle, so the list is empty until it is downloaded.
+    public func voices(for model: SpeechModel) -> [SpeechVoice] {
+        if let cached = voiceCache[model.id] {
+            return cached
+        }
+        let voices: [SpeechVoice]
+        switch model.engine {
+        case .kokoro:
+            voices = SpeechVoiceCatalog.all
+        case .phonon:
+            voices = PhononBridge.availableVoices(at: model.directory)
+        }
+        voiceCache[model.id] = voices
+        return voices
+    }
+
+    /// The best voice for `language`, falling back to the first one when the
+    /// saved voice belongs to another model or language.
+    public func effectiveVoice(for model: SpeechModel,
+                               language: String,
+                               preferred: String) -> String {
+        let voices = voices(for: model).filter { $0.languageCode == language }
+        if voices.contains(where: { $0.id == preferred }) {
+            return preferred
+        }
+        return voices.first?.id ?? ""
+    }
+
+    /// The bytes `model` occupies on disk, or 0 when it is not installed.
+    public func modelSize(_ model: SpeechModel) -> Int64 {
+        let url = model.directory
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for case let file as URL in enumerator {
+            let values = try? file.resourceValues(forKeys: [.fileSizeKey])
+            total += Int64(values?.fileSize ?? 0)
+        }
+        return total
+    }
+
+    /// Brings `state` back in line with what is on disk for `model`.
+    public func refreshState(for model: SpeechModel) {
+        installedCache[model.id] = nil
+        voiceCache[model.id] = nil
+        if activeModelID != model.id {
+            activeModelID = model.id
+            state = isInstalled(model) ? .ready : .notInstalled
+            return
+        }
         switch state {
         case .downloading, .preparing, .speaking:
             return
         default:
-            state = isInstalled ? .ready : .notInstalled
+            state = isInstalled(model) ? .ready : .notInstalled
         }
     }
 
     // MARK: - Download
 
-    /// Downloads the models. `state` reports the progress.
-    public func downloadModels() {
+    /// Downloads `model`. `state` reports the progress.
+    public func download(_ model: SpeechModel) {
         guard !isDownloading else { return }
+        activeModelID = model.id
         state = .downloading(progress: 0)
 
-        let directory = modelDirectory
+        let directory = model.directory
         // The download runs off the main thread. Its progress callback cannot
         // touch the main actor, so it hands the value to a small box that the
         // main actor can read.
@@ -183,15 +256,30 @@ public final class SpeechService: ObservableObject {
             }
 
             do {
-                try await KokoroBridge.downloadModels(to: directory) { value in
-                    progress.set(value)
+                switch model.engine {
+                case .kokoro:
+                    try await KokoroBridge.downloadModels(to: directory) { value in
+                        progress.set(value)
+                    }
+                case .phonon:
+                    guard let url = model.downloadURL,
+                          let checksum = model.downloadSHA256 else {
+                        throw SpeechModelError.missingDownload
+                    }
+                    try await PhononBridge.download(from: url,
+                                                     sha256: checksum,
+                                                     to: directory) { value in
+                        progress.set(value)
+                    }
                 }
                 reporter.cancel()
+                self?.installedCache[model.id] = nil
+                self?.voiceCache[model.id] = nil
                 self?.state = .ready
             } catch {
                 reporter.cancel()
                 self?.state = .failed(
-                    "Could not download the voice model: \(error.localizedDescription)")
+                    "Could not download \(model.name): \(error.localizedDescription)")
             }
         }
     }
@@ -202,14 +290,20 @@ public final class SpeechService: ObservableObject {
         return false
     }
 
-    /// Removes the downloaded models and frees the memory they use.
-    public func removeModels() {
+    /// Removes the downloaded model and frees the memory it uses.
+    public func remove(_ model: SpeechModel) {
         stop()
         downloadTask?.cancel()
         downloadTask = nil
-        let directory = modelDirectory
-        try? FileManager.default.removeItem(at: directory)
-        state = .notInstalled
+        try? FileManager.default.removeItem(at: model.directory)
+        installedCache[model.id] = nil
+        voiceCache[model.id] = nil
+        if model.engine == .phonon {
+            Task { await PhononEngineCache.shared.clear() }
+        }
+        if activeModelID == model.id {
+            state = .notInstalled
+        }
     }
 
     // MARK: - Speaking
@@ -219,32 +313,51 @@ public final class SpeechService: ObservableObject {
     ///
     /// - Parameters:
     ///   - text: the prose to read. Markdown syntax should already be gone.
-    ///   - voice: the Kokoro voice identifier, for example `af_heart`.
-    ///   - speed: 0.5 to 2.0, where 1.0 is the natural pace.
+    ///   - model: the voice model that supplies the engine and the voices.
+    ///   - voice: the voice identifier. Kokoro uses names like `af_heart`;
+    ///     Phonon uses the bundle's voice names, like `fr-FR · Coralie`.
+    ///   - language: the language code Phonon normalizes text for, such as
+    ///     `fr`. Kokoro ignores it.
+    ///   - speed: 0.5 to 2.0, where 1.0 is the natural pace. Kokoro only.
     ///   - noteURL: the note the text came from, so the sidebar can mark it.
-    public func speak(_ text: String, voice: String, speed: Float = 1.0, noteURL: URL? = nil) {
+    public func speak(_ text: String,
+                      model: SpeechModel,
+                      voice: String,
+                      language: String,
+                      speed: Float = 1.0,
+                      noteURL: URL? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !voice.isEmpty else { return }
 
         stop()
 
-        guard isInstalled else {
+        guard isInstalled(model) else {
+            activeModelID = model.id
             state = .notInstalled
             return
         }
 
+        activeModelID = model.id
         speakingNoteURL = noteURL
         state = .speaking
         isSpeaking = true
 
         playbackTask = Task { [weak self] in
-            await self?.streamSpeech(text: trimmed, voice: voice, speed: speed)
+            await self?.streamSpeech(text: trimmed,
+                                     model: model,
+                                     voice: voice,
+                                     language: language,
+                                     speed: speed)
         }
     }
 
     /// Synthesizes and plays the text, chunk by chunk. The first audio plays
     /// while the rest is still being made.
-    private func streamSpeech(text: String, voice: String, speed: Float) async {
+    private func streamSpeech(text: String,
+                              model: SpeechModel,
+                              voice: String,
+                              language: String,
+                              speed: Float) async {
         let node = AVAudioPlayerNode()
         let audio = AVAudioEngine()
         let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
@@ -254,6 +367,8 @@ public final class SpeechService: ObservableObject {
         do {
             try audio.start()
         } catch {
+            isSpeaking = false
+            speakingNoteURL = nil
             state = .failed("Could not start audio: \(error.localizedDescription)")
             return
         }
@@ -264,10 +379,20 @@ public final class SpeechService: ObservableObject {
         let playback = PlaybackEnd()
         var failed = false
         do {
-            let stream = KokoroBridge.stream(text: text,
+            let stream: AsyncThrowingStream<[Float], Error>
+            switch model.engine {
+            case .kokoro:
+                stream = KokoroBridge.stream(text: text,
                                              voice: voice,
                                              speed: speed,
-                                             modelDirectory: modelDirectory)
+                                             modelDirectory: model.directory)
+            case .phonon:
+                stream = PhononBridge.stream(text: text,
+                                             voice: voice,
+                                             language: language,
+                                             directory: model.directory)
+            }
+
             for try await samples in stream {
                 if Task.isCancelled { break }
                 guard let buffer = Self.makeBuffer(from: samples, format: format) else { continue }
@@ -296,7 +421,12 @@ public final class SpeechService: ObservableObject {
         audio.stop()
         audioEngine = nil
         playerNode = nil
-        if !failed, !Task.isCancelled {
+        if failed {
+            // Keep the failure in Settings, but do not leave the toolbar stuck
+            // in its speaking state.
+            isSpeaking = false
+            speakingNoteURL = nil
+        } else if !Task.isCancelled {
             finishSpeaking()
         }
     }
@@ -332,8 +462,14 @@ public final class SpeechService: ObservableObject {
     private func finishSpeaking() {
         isSpeaking = false
         speakingNoteURL = nil
-        if isInstalled {
-            state = .ready
+        if let model = activeModel {
+            state = isInstalled(model) ? .ready : .notInstalled
+        } else {
+            state = .notInstalled
         }
+    }
+
+    private var activeModel: SpeechModel? {
+        activeModelID.flatMap { SpeechModelCatalog.model(id: $0) }
     }
 }

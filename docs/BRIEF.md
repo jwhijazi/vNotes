@@ -124,11 +124,13 @@ Menus follow App, File, Edit, Format, View, Window, Help.
 | Version History… | File | — | Opens the history sheet |
 | New Folder… | File, sidebar context, toolbar | ⇧⌘N | Names a folder |
 | New Note with Assistant… | File | ⌥⌘N | Opens the generated-note sheet; nothing is saved until Create Note |
+| New Note from Web Page… | File, sidebar menu | ⇧⌘O | Asks for an HTTPS address, converts the article to Markdown, saves its pictures beside the note, and adds a source line. Nothing is saved until Create Note |
 | Undo / Redo | Edit | ⌘Z / ⇧⌘Z | Standard responder chain; names the action |
 | Find… | Edit | ⌘F | Shows the in-note find bar |
 | Find Next / Previous | Edit | ⌘G / ⇧⌘G | Moves through matches |
 | Search Notes | sidebar field, Edit menu | ⌥⌘F | Focuses the library search field; opens the sidebar first when it is collapsed |
 | Markdown Preview | Format | ⇧⌘R | Toggles rendered view |
+| Highlight | Format, editor context | ⇧⌘H | Wraps or removes `==text==` around the selection. Editing only |
 | Show/Hide Assistant | View, toolbar | ⌥⌘A | Shows the Assistant in place of the Inspector |
 | Insert Table… | Format, editor context menu | ⌃⌘T | Opens the table sheet; right-click inside a table opens Edit Table… |
 | Insert Image… | Format | ⇧⌘I | Copies the picture into `.Note.assets/` beside the note, asks for a description, and inserts `![alt](path)` at the caret. Editing only |
@@ -160,7 +162,7 @@ no title bar header; the content runs to the top edge. The window is resizable,
 | General | Status bar, library location, saving, restore defaults | `gearshape` |
 | Appearance | System / Light / Dark, Accent (System, Plum, Garnet, Ocean, Forest, Amber, Rose) | `paintpalette` |
 | Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
-| Speech | Voice model, voice, speed, sample | `waveform` |
+| Speech | Voice model, language, voice, speed, sample | `waveform` |
 | Assistant | Providers, default provider, web search | `sparkles` |
 | Shortcuts | Every key command | `keyboard` |
 
@@ -170,9 +172,11 @@ Pane actions are borderless symbol-and-text buttons; destructive ones are red.
 
 ## Speech
 
-vNotes reads the current note out loud with a neural voice (Kokoro-82M on
-CoreML). The models are downloaded on demand from Settings > Speech, so the
-shipped app stays small and the app works offline once the models are there.
+vNotes reads the current note out loud with an on-device neural voice.
+Kokoro-82M is the English default; Phonon 40M adds French, German, Spanish,
+Portuguese, and Arabic. The models are downloaded on demand from
+Settings > Speech, so the shipped app stays small and the app works offline
+once the models are there.
 
 | Thing | Rule |
 |---|---|
@@ -182,12 +186,18 @@ shipped app stays small and the app works offline once the models are there.
 | Code | Fenced code blocks are skipped. Reading code aloud is noise. |
 | While reading | The note's sidebar row and its tab show an accent waveform instead of the document icon. On a selected row the waveform uses the on-accent color so it stays visible. |
 | Stopping | The same button stops the speech. |
-| No model | The button turns into a crossed-out speaker with a download badge. Clicking it opens Settings on the Speech tab. |
-| Voices | 28 Kokoro voices, American and British English, with a speed from 0.5× to 2×. |
-| Voice | The default is `af_heart`. The choice is saved in Settings. |
+| Model | One active model at a time: Kokoro 82M (English, 28 voices), Phonon 40M Multilingual (English, French, German, Spanish, Portuguese; 20 voices), or Phonon 40M Arabic (6 voices). Kokoro is the default. |
+| Language | Settings > Speech shows a Language picker for the multilingual Phonon model; Kokoro and Arabic have one language. The choice is saved per model. |
+| Voice | Kokoro defaults to `af_heart`; Phonon defaults to the first voice of the chosen language. The choice is saved per model. |
+| Speed | Kokoro only, 0.5×–2×. Phonon bakes its pace into the model file, so its Settings pane has no Speed slider. |
+| No model | The selected model is missing: the button turns into a crossed-out speaker with a download badge. Clicking it opens Settings on the Speech tab. |
+| Licenses | Kokoro-82M is Apache 2.0. Phonon 40M is CC BY-NC 4.0 (non-commercial); Phonon voices are Apache 2.0. Settings shows the license and links. |
 
 The speech is generated in chunks. The first audio plays while the rest is
-still being made.
+still being made. The Kokoro model is about 100 MB; the Phonon bundles are about
+90–94 MB, and each downloads only when picked in Settings. Core ML keeps a
+compiled copy beside a Phonon bundle, so it takes about twice that on disk after
+the first use.
 
 ## Visual rules
 
@@ -228,6 +238,20 @@ stays calm; the content carries the color.
 - The source editor styles Markdown while typing: markers dimmed to tertiary,
   headings bold at the same size, code monospaced, and links in the accent.
   Settings > Editor can turn it off for plain text. No rainbow syntax.
+
+**Highlighting.**
+
+- `==text==` draws one warm, muted highlight behind the text. The markers
+  close on the same line; an unmatched `==` stays literal, and `==` inside
+  code stays literal.
+- One tone only, with light, dark, and Increase Contrast variants. It is
+  content, not the accent, and there is no color picker. Font colors and a
+  highlight palette stay out of scope.
+- The source editor shows the same background and dims the markers. The
+  preview hides the markers. HTML export writes `<mark>`; plain text drops
+  the highlight; Read Aloud drops the markers.
+- Format > Highlight (⇧⌘H) toggles the markers around the selection. With no
+  selection it inserts a pair and puts the caret between them.
 
 **Reading surface.**
 
@@ -270,10 +294,35 @@ stays calm; the content carries the color.
   and a Reduce Motion check. The sidebar and tab waveform are the documented
   exceptions.
 
+## Web page import
+
+New Note from Web Page… (⇧⌘O, and the sidebar menu) opens one sheet: a Web
+Address field, an optional Read Only the Important Parts toggle, Cancel, and
+Create Note. Nothing reaches the library until the import finishes.
+
+- Fetch: HTTPS only, an ephemeral cookie-free session, manual redirect checks,
+  15 s, 2 MB. HTTP addresses say "Use an HTTPS link."
+- Convert: the article region becomes Markdown. Headings, paragraphs,
+  emphasis, nested lists, quotes, code, tables, links, and pictures are kept;
+  navigation, scripts, forms, and page chrome are dropped. Relative addresses
+  resolve against the final URL and `<base href>`. The document title becomes
+  the note title, and a matching first heading is removed.
+- Pictures: up to 20 HTTPS pictures, 15 MB each, download once and are stored
+  in `.Note.assets/`. A failed picture stays a remote link.
+- Source: every imported note ends with `Source: [Page Title](URL)`.
+- Assistant: the toggle is off on every import. When on, the page text goes to
+  the configured provider, previewed in the sheet, and the model keeps the
+  facts and links. A provider failure keeps the page's own conversion.
+- Progress names the step: loading, reading with the provider, saving
+  pictures. Cancel creates nothing. Pages with no readable text fail inline.
+
 ## Preview and links
 
 - The preview is a read-only text view. Links open in the browser, text is
-  selectable, and the reading width and type scale apply.
+  selectable, and the reading width and type scale apply. Selected preview
+  text is the Assistant's selection context: Ask Assistant, Explain, and
+  Summarize sit in its context menu, and Replace stays editing-only. Preview
+  offsets are rendered offsets, never source offsets.
 - Pictures are Markdown image lines pointing at a hidden `.Note.assets/`
   folder beside the note. They draw at their own size, capped to 2048 px on
   the long edge when stored and to the reading measure when drawn. Local files
@@ -295,8 +344,10 @@ stays calm; the content carries the color.
 - Custom color themes and tinted window, sidebar, or editor backgrounds.
 - Per-tag colors and more than one accent at a time.
 - Cloud sync.
-- Automatic remote image fetching. A remote link renders as text and is
-  fetched only when the person clicks to save it beside the note.
+- Automatic remote image fetching. Pictures download only during an explicit
+  New Note from Web Page import, or when the person saves one beside an open
+  note.
 - Quick capture, menu bar extra, and global shortcuts.
 - Native macOS window tabs; vNotes has its own note tab strip.
-- Changing the Markdown dialect or the library file format.
+- Changing the Markdown dialect beyond the documented `==text==` highlight, or
+  changing the library file format.

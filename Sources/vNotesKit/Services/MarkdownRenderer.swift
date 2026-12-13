@@ -379,7 +379,7 @@ public enum MarkdownRenderer {
     }
 
     private enum Marker: Int {
-        case code, bold, strike, link, italic, image
+        case code, bold, strike, highlight, link, italic, image
     }
 
     private struct MarkerHit {
@@ -438,6 +438,18 @@ public enum MarkdownRenderer {
                 let piece = NSMutableAttributedString()
                 appendInline(String(inner.dropFirst(2).dropLast(2)),
                              base: strikeBase,
+                             linkColor: linkColor,
+                             assetBaseURL: assetBaseURL,
+                             imageMaxWidth: imageMaxWidth,
+                             to: piece)
+                output.append(piece)
+            case .highlight:
+                flush()
+                var highlightBase = base
+                highlightBase[.backgroundColor] = MarkdownHighlightStyle.fill
+                let piece = NSMutableAttributedString()
+                appendInline(String(inner.dropFirst(2).dropLast(2)),
+                             base: highlightBase,
                              linkColor: linkColor,
                              assetBaseURL: assetBaseURL,
                              imageMaxWidth: imageMaxWidth,
@@ -543,6 +555,12 @@ public enum MarkdownRenderer {
         if let open = find("~~", in: searchRange),
            let close = find("~~", in: NSRange(location: open.location + 2, length: ns.length - open.location - 2)) {
             candidates.append(MarkerHit(marker: .strike, location: open.location, length: close.upperBound - open.location))
+        }
+
+        if let open = find("==", in: searchRange),
+           let close = find("==", in: NSRange(location: open.location + 2, length: ns.length - open.location - 2)),
+           close.location > open.location + 2 {
+            candidates.append(MarkerHit(marker: .highlight, location: open.location, length: close.upperBound - open.location))
         }
 
         if let open = find("*", in: searchRange), open.location + 1 < ns.length, ns.character(at: open.location + 1) != 42,

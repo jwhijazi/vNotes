@@ -86,6 +86,7 @@ public final class EditorController: ObservableObject {
         guard previewTextView === textView else { return }
         previewTextView = nil
         isPreviewActive = false
+        clearSelection()
         refreshMatchCount()
     }
 
@@ -133,6 +134,26 @@ public final class EditorController: ObservableObject {
         }
         if !selectedText.isEmpty {
             selectedText = ""
+        }
+    }
+
+    /// Feeds the Assistant the text selected in the rendered preview.
+    ///
+    /// Only the text crosses over. The preview's offsets are rendered-text
+    /// offsets, not Markdown offsets, so `selectedRange` stays empty: Replace
+    /// must never run against a range that means something else in the source.
+    func updatePreviewSelection(from textView: NSTextView) {
+        guard previewTextView === textView else { return }
+        let range = textView.selectedRange()
+        let text = textView.string as NSString
+        let safe = NSIntersectionRange(range, NSRange(location: 0, length: text.length))
+        let selected = safe.length > 0 ? text.substring(with: safe) : ""
+
+        if selectedText != selected {
+            selectedText = selected
+        }
+        if selectedRange.length != 0 {
+            selectedRange = NSRange(location: 0, length: 0)
         }
     }
 
@@ -217,6 +238,34 @@ public final class EditorController: ObservableObject {
         return ns.substring(from: start)
     }
 
+    /// The rendered preview from the reading bar to the end, with the code
+    /// block ranges to keep silent. Nil when the preview is not on screen.
+    /// With no reading bar, the whole preview is spoken.
+    struct PreviewSpeechText {
+        let text: String
+        let codeBlockRanges: [NSRange]
+    }
+
+    var previewSpeechText: PreviewSpeechText? {
+        guard let preview = previewTextView as? LinkPreviewTextView else { return nil }
+        let ns = preview.string as NSString
+        guard ns.length > 0 else { return nil }
+
+        var start = preview.readPositionOffset.map { min(max(0, $0), ns.length) } ?? 0
+        // A click in the empty space below the text lands at the end. Reading
+        // from the end would say nothing, so use the whole note instead.
+        if start >= ns.length { start = 0 }
+
+        let sourceRange = NSRange(location: start, length: ns.length - start)
+        let skipped = preview.codeBlockRanges.compactMap { range -> NSRange? in
+            let hit = NSIntersectionRange(range, sourceRange)
+            guard hit.length > 0 else { return nil }
+            return NSRange(location: hit.location - start, length: hit.length)
+        }
+        return PreviewSpeechText(text: ns.substring(with: sourceRange),
+                                 codeBlockRanges: skipped)
+    }
+
     // MARK: - Images
 
     /// Inserts `![alt](path)` at the caret, or at `index`, as one undoable
@@ -248,6 +297,70 @@ public final class EditorController: ObservableObject {
         textView.scrollRangeToVisible(textView.selectedRange())
         textView.window?.makeFirstResponder(textView)
         return true
+    }
+
+    // MARK: - Formatting
+
+    /// Wraps the selection in `==` markers, or removes the markers around it.
+    /// With no selection, inserts a pair and puts the caret between them, or
+    /// removes the pair the caret sits between.
+    func toggleHighlight() {
+        guard let textView, textView.isEditable else { return }
+        let ns = textView.string as NSString
+        let selection = textView.selectedRange()
+        guard selection.location != NSNotFound,
+              NSMaxRange(selection) <= ns.length else { return }
+
+        let start = selection.location
+        let end = NSMaxRange(selection)
+        let before = start >= 2 ? ns.substring(with: NSRange(location: start - 2, length: 2)) : ""
+        let after = end + 2 <= ns.length ? ns.substring(with: NSRange(location: end, length: 2)) : ""
+        let wrapped = before == "==" && after == "=="
+
+        if selection.length == 0 {
+            if wrapped {
+                applyEdit(NSRange(location: start - 2, length: 4),
+                          replacement: "",
+                          selection: NSRange(location: start - 2, length: 0),
+                          action: "Remove Highlight")
+            } else {
+                textView.breakUndoCoalescing()
+                textView.insertText("====", replacementRange: NSRange(location: start, length: 0))
+                textView.undoManager?.setActionName("Insert Highlight")
+                textView.setSelectedRange(NSRange(location: start + 2, length: 0))
+            }
+            return
+        }
+
+        let selected = ns.substring(with: selection)
+        if wrapped {
+            applyEdit(NSRange(location: start - 2, length: selection.length + 4),
+                      replacement: selected,
+                      selection: NSRange(location: start - 2, length: selection.length),
+                      action: "Remove Highlight")
+        } else {
+            applyEdit(selection,
+                      replacement: "==" + selected + "==",
+                      selection: NSRange(location: start + 2, length: selection.length),
+                      action: "Highlight")
+        }
+    }
+
+    private func applyEdit(_ range: NSRange,
+                           replacement: String,
+                           selection: NSRange,
+                           action: String) {
+        guard let textView else { return }
+        textView.breakUndoCoalescing()
+        guard textView.shouldChangeText(in: range, replacementString: replacement) else {
+            return
+        }
+        textView.textStorage?.replaceCharacters(in: range, with: replacement)
+        textView.didChangeText()
+        textView.setSelectedRange(selection)
+        textView.undoManager?.setActionName(action)
+        textView.scrollRangeToVisible(selection)
+        textView.window?.makeFirstResponder(textView)
     }
 
     // MARK: - Tables

@@ -119,10 +119,22 @@ macOS text styles only. Large Title 26, Title 22/17/15, Headline 13 bold,
 Body 13, Callout 12, Subheadline 11, Caption 10. Nothing under 10 pt. No custom
 font. Document headings map to this scale; never a raw multiple of body size.
 
-## Reading surface
+## Highlight
+
+`==text==` is the one inline highlight. It is content, not chrome.
 
 | Token | Use |
 |---|---|
+| `MarkdownHighlightStyle.fill` | Background behind highlighted text in the editor and preview. Warm amber at low opacity, resolved per appearance. |
+
+- One tone, with light, dark, and Increase Contrast values. Never the accent.
+- Markers are `.tertiaryLabelColor` in the source editor and hidden in the preview.
+- HTML export writes `<mark>` with the light tone. Plain text drops the highlight.
+- No color picker, no font colors, no per-highlight palette.
+
+## Reading surface
+
+| Token | Use ||---|---|
 | 680–720 pt | Prose measure. Full width stays available for tables and code. |
 | 3 pt | Extra leading in the source editor. |
 | Markdown blank line | Paragraph and heading separation in the preview. |
@@ -252,7 +264,7 @@ last used (`vNotes.settingsTab`) and stays resizable.
 | General | Status bar, library, saving, restore defaults | `gearshape` |
 | Appearance | System / Light / Dark, Accent (System, Plum, Garnet, Ocean, Forest, Amber, Rose) | `paintpalette` |
 | Editor | Font size, monospaced font, reading width, Markdown styling | `textformat` |
-| Speech | Voice model, voice, speed, sample | `waveform` |
+| Speech | Voice model, language, voice, speed, sample | `waveform` |
 | Assistant | Providers, default provider, web search | `sparkles` |
 | Shortcuts | Every key command | `keyboard` |
 
@@ -350,20 +362,30 @@ exceptions; both hold still when Reduce Motion is on.
 
 ## Speech
 
-The voice is Kokoro-82M running on CoreML. The models live in Application
-Support, not in the app bundle, so the shipped app stays small.
+Two engines share one service. Kokoro-82M is the English default; Phonon 40M
+adds French, German, Spanish, Portuguese, and Arabic. Models live in
+Application Support, not in the app bundle, so the shipped app stays small.
 
 | Token | Use |
 |---|---|
-| `SpeechService.shared` | The one speech service. It owns the engine and the player. |
-| `SpeechService.State` | What it is doing: `notInstalled`, `downloading`, `preparing`, `speaking`, `ready`, `failed`. |
-| `SpeechVoiceCatalog.all` | The 28 voices, in the order they appear in Settings. |
+| `SpeechModelCatalog.all` | Kokoro 82M, Phonon 40M Multilingual, and Phonon 40M Arabic, in Settings order. |
+| `SpeechModel` | One model: engine, languages, zip URL and checksum, size, license, and directory. |
+| `SpeechService.shared` | The one speech service. It owns the active model, the player, and the download. |
+| `SpeechService.State` | The active model's state: `notInstalled`, `downloading`, `preparing`, `speaking`, `ready`, `failed`. |
+| `SpeechVoiceCatalog.all` | Kokoro's 28 fixed voices, in Settings order. |
 | `SpeechVoiceCatalog.defaultVoiceID` | `af_heart`. |
+| `PhononBridge.availableVoices(at:)` | Phonon voices read from the installed `bundle.json`. |
 | `MarkdownSpeech.prose(from:)` | Turns note Markdown into prose. The syntax is removed, the words stay. |
-| `KokoroBridge` | The only file that imports `KokoroCoreML`. Everything else goes through it. |
+| `KokoroBridge` / `PhononBridge` | The only files that import their engine packages. |
 
 Rules:
 
+- Settings > Speech has a Model picker, one Download/Remove row for the active
+  model, a Language picker only for the multilingual model, a Voice picker
+  filtered to that language, and a license row. The Speed slider appears only
+  for Kokoro; Phonon's pace is fixed in the export and its footer says so.
+- Phonon bundles arrive as zips. Verify the catalog SHA-256, unpack with UTF-8
+  paths, and install with `PhononModels`. Never ship a model in the app.
 - The read-aloud button sits in the detail column's toolbar, over the column
   it acts on. The same action sits in a note's sidebar menu under the name
   Read Aloud, and reads that note even when it is not the open one. While that
@@ -371,7 +393,7 @@ Rules:
 - The button is disabled only when no note is open. It is never disabled for a
   missing voice model.
 - The button shows `speaker.wave.2` when idle, `stop.fill` while speaking, and
-  `speaker.slash` when the voice model is missing.
+  `speaker.slash` when the selected voice model is missing.
 - A missing voice model adds a small accent badge (`arrow.down.circle.fill`)
   to the button's top-right corner, and the tooltip says the model downloads
   in Settings. Clicking the button opens Settings on the Speech tab, so the
@@ -387,8 +409,12 @@ Rules:
   stops animating.
 - There is no ring or glow around the note body while it is read.
 - Fenced code blocks are skipped. Code read aloud is noise.
-- The models are about 100 MB. The download happens in Settings, never
-  silently, and the person can remove them again.
+- Kokoro is about 100 MB; the Phonon bundles are about 90–94 MB, and about
+  twice that on disk after Core ML compiles them. Downloads happen in Settings,
+  never silently, and the person can remove them again.
+- Kokoro is Apache 2.0. Phonon 40M is CC BY-NC 4.0 (non-commercial) and its
+  voices are Apache 2.0. Settings shows the license and links; the full text
+  lives in `THIRD_PARTY_NOTICES.md`.
 
 ## Icon
 

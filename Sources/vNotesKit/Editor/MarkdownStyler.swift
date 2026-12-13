@@ -23,7 +23,7 @@ final class MarkdownStyler {
     private var styledCodeBlocks: [NSRange] = []
 
     private struct InlineHit {
-        enum Kind { case code, bold, italic, strike, link, image }
+        enum Kind { case code, bold, italic, strike, highlight, link, image }
         let kind: Kind
         let fullRange: NSRange
         let innerRange: NSRange
@@ -337,6 +337,19 @@ final class MarkdownStyler {
                                      value: NSUnderlineStyle.single.rawValue,
                                      range: hit.innerRange)
 
+            case .highlight:
+                setColor(.tertiaryLabelColor,
+                         range: NSRange(location: hit.fullRange.location, length: 2),
+                         in: storage)
+                setColor(.tertiaryLabelColor,
+                         range: NSRange(location: NSMaxRange(hit.fullRange) - 2, length: 2),
+                         in: storage)
+                storage.addAttribute(.backgroundColor,
+                                     value: MarkdownHighlightStyle.fill,
+                                     range: hit.innerRange)
+                // Nested emphasis inside a highlight keeps its own styling.
+                applyInline(to: storage, in: hit.innerRange, fallback: fallback)
+
             case .link:
                 setColor(.tertiaryLabelColor,
                          range: NSRange(location: hit.fullRange.location, length: 1),
@@ -400,6 +413,16 @@ final class MarkdownStyler {
            close > open + 2 {
             let full = NSRange(location: open, length: close - open + 2)
             hits.append(InlineHit(kind: .strike,
+                                  fullRange: full,
+                                  innerRange: NSRange(location: open + 2, length: close - open - 2)))
+        }
+
+        if let open = find("==", in: ns, range: search),
+           let close = find("==", in: ns,
+                            range: NSRange(location: open + 2, length: limit - open - 2)),
+           close > open + 2 {
+            let full = NSRange(location: open, length: close - open + 2)
+            hits.append(InlineHit(kind: .highlight,
                                   fullRange: full,
                                   innerRange: NSRange(location: open + 2, length: close - open - 2)))
         }

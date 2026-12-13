@@ -19,6 +19,9 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
     var onSaveRemoteImage: ((URL, String) -> Void)?
     /// Called when the person clicks a missing picture to choose it again.
     var onLocateImage: ((String, String) -> Void)?
+    /// The note preview offers the reading bar and Assistant selection actions.
+    /// The Assistant's own answer preview is a plain reading surface.
+    var offersAssistantActions = false
     /// Follow the newest text when the reader is already at the bottom. The
     /// Assistant panel uses this while an answer streams.
     var sticksToBottom = false
@@ -75,6 +78,13 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         textView.onExit = { [weak coordinator] in
             coordinator?.mouseExited()
         }
+        if offersAssistantActions {
+            textView.onAssistantAction = { [weak coordinator, weak textView] action in
+                guard let textView else { return }
+                coordinator?.controller?.updatePreviewSelection(from: textView)
+                coordinator?.controller?.beginAssistantSelection(action)
+            }
+        }
         coordinator.observeScroll()
         coordinator.update(source: source,
                            baseFont: baseFont,
@@ -96,6 +106,14 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         context.coordinator.sticksToBottom = sticksToBottom
         context.coordinator.onSaveRemoteImage = onSaveRemoteImage
         context.coordinator.onLocateImage = onLocateImage
+        if offersAssistantActions {
+            textView.onAssistantAction = { [weak coordinator = context.coordinator,
+                                             weak textView] action in
+                guard let textView else { return }
+                coordinator?.controller?.updatePreviewSelection(from: textView)
+                coordinator?.controller?.beginAssistantSelection(action)
+            }
+        }
         context.coordinator.update(source: source,
                                    baseFont: baseFont,
                                    linkColor: linkColor,
@@ -140,6 +158,12 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         private var popoverURL: URL?
         private var popoverRange: NSRange?
 
+        /// First preview opens after a short hover. Replacing a shown preview
+        /// waits a little longer, so the pointer can cross neighboring links
+        /// on its way to the card without the card flickering.
+        private static let previewDelay: TimeInterval = 0.35
+        private static let previewSwapDelay: TimeInterval = 0.55
+
         func update(source: String,
                     baseFont: NSFont,
                     linkColor: NSColor,
@@ -172,11 +196,15 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
             textView.defaultParagraphStyle = content.paragraphStyle
             textView.textStorage?.setAttributedString(content.attributedString)
             textView.codeBlockRanges = content.codeBlockRanges
+            if let offset = textView.readPositionOffset {
+                textView.readPositionOffset = min(offset, (textView.string as NSString).length)
+            }
             textView.linkTextAttributes = [
                 .foregroundColor: linkColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue,
                 .cursor: NSCursor.pointingHand
             ]
+            controller?.updatePreviewSelection(from: textView)
 
             if let scrollView {
                 scrollView.layoutSubtreeIfNeeded()
@@ -206,6 +234,11 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 
         // MARK: - Hover
 
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let textView = notification.object as? LinkPreviewTextView else { return }
+            controller?.updatePreviewSelection(from: textView)
+        }
+
         func hover(at point: NSPoint) {
             popoverCloseTimer?.invalidate()
             popoverCloseTimer = nil
@@ -221,6 +254,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 
             guard let link, isWebLink(link) else {
                 if popover?.isShown == true {
+                    cancelPending()
                     if isPointNearPopoverLink(point, in: textView) { return }
                     schedulePopoverCloseCheck()
                 } else {
@@ -229,15 +263,27 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
                 return
             }
 
-            if link == popoverURL, popover?.isShown == true { return }
+            if link == popoverURL, popover?.isShown == true {
+                cancelPending()
+                return
+            }
             if link == pendingURL, hoverTimer != nil { return }
 
-            closePopover()
+            // Keep a shown card while the pointer moves over a different link.
+            // The card is replaced only after the new link has been hovered for
+            // `previewSwapDelay`, so crossing a stack of links to reach the card
+            // does not close it. Nothing is shown during the first hover, so
+            // that path keeps the short delay.
+            let isReplacing = popover?.isShown == true
+            if !isReplacing {
+                closePopover()
+            }
             cancelPending()
             pendingURL = link
             pendingRange = range
 
-            let timer = Timer(timeInterval: 0.35,
+            let delay = isReplacing ? Self.previewSwapDelay : Self.previewDelay
+            let timer = Timer(timeInterval: delay,
                               target: self,
                               selector: #selector(showPendingPreview(_:)),
                               userInfo: nil,
@@ -262,6 +308,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
         }
 
         func mouseExited() {
+            cancelPending()
             if popover?.isShown == true {
                 schedulePopoverCloseCheck()
                 return
@@ -304,6 +351,7 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
                             storage.length - 1)
             let link = storage.attribute(.link, at: index, effectiveRange: nil) as? URL
             if link == popoverURL { return }
+            if hoverTimer != nil { return }
 
             dismissPreview()
         }
@@ -529,6 +577,8 @@ struct MarkdownPreviewTextView: NSViewRepresentable {
 final class LinkPreviewTextView: NSTextView, NSViewToolTipOwner {
     var onHover: ((NSPoint) -> Void)?
     var onExit: (() -> Void)?
+    /// Runs an Assistant selection action from the preview's context menu.
+    var onAssistantAction: (@MainActor (AssistantSelectionAction) -> Void)?
 
     /// Character ranges of the fenced blocks the preview drew as panels.
     var codeBlockRanges: [NSRange] = [] {
@@ -538,14 +588,103 @@ final class LinkPreviewTextView: NSTextView, NSViewToolTipOwner {
         }
     }
 
+    /// Where the person clicked to start reading aloud, as an offset into the
+    /// rendered text. Nil until the first click or key move, so speech starts
+    /// at the top of the note by default. A 2 pt accent bar marks it: a real
+    /// insertion point would claim the read-only preview is editable.
+    var readPositionOffset: Int? {
+        didSet {
+            guard oldValue != readPositionOffset else { return }
+            needsDisplay = true
+        }
+    }
+
     private var linkTrackingArea: NSTrackingArea?
     private let imageMenuItemKey = "vNotes.previewImageMenuItem"
+    private let assistantMenuItemKey = "vNotes.previewAssistantMenuItem"
     private var clickedImagePath: String?
     private var imageToolTipTag: NSView.ToolTipTag?
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         CodeBlockPanel.draw(codeBlockRanges, in: self)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawReadPosition(in: dirtyRect)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // NSTextView tracks the whole click, drag, and release inside
+        // `mouseDown`, so the selection is final when it returns. A `mouseUp`
+        // override never sees an ordinary click.
+        super.mouseDown(with: event)
+        updateReadPosition()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        super.keyDown(with: event)
+        updateReadPosition()
+    }
+
+    func updateReadPosition() {
+        let range = selectedRange()
+        let length = (string as NSString).length
+        let offset = max(0, min(range.location, length))
+        // A click on a link opens it, and an image placeholder runs its own
+        // action. Neither should leave a reading bar behind.
+        if offset < length,
+           let storage = textStorage,
+           storage.attribute(.link, at: offset, effectiveRange: nil) != nil {
+            return
+        }
+        readPositionOffset = offset
+    }
+
+    /// Draws the reading bar at the start of the selected line. The bar sits
+    /// at the character the person clicked, at the line's own height.
+    private func drawReadPosition(in dirtyRect: NSRect) {
+        guard let offset = readPositionOffset,
+              let layoutManager,
+              let textContainer,
+              layoutManager.numberOfGlyphs > 0 else { return }
+        let length = (string as NSString).length
+        guard length > 0 else { return }
+
+        let clamped = min(max(0, offset), length)
+        let glyphIndex: Int
+        let x: CGFloat
+        if clamped >= length {
+            glyphIndex = layoutManager.numberOfGlyphs - 1
+            let last = layoutManager.boundingRect(
+                forGlyphRange: NSRange(location: glyphIndex, length: 1),
+                in: textContainer
+            )
+            x = last.maxX
+        } else {
+            glyphIndex = layoutManager.glyphIndexForCharacter(at: clamped)
+            let glyph = layoutManager.boundingRect(
+                forGlyphRange: NSRange(location: glyphIndex, length: 1),
+                in: textContainer
+            )
+            x = glyph.minX
+        }
+
+        var line = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        let origin = textContainerOrigin
+        line.origin.x = origin.x + x
+        line.origin.y += origin.y
+        line.size.width = 2
+
+        let bar = NSRect(x: line.minX,
+                         y: line.minY + 1,
+                         width: 2,
+                         height: max(4, line.height - 2))
+        guard bar.intersects(dirtyRect) else { return }
+
+        Palette.accentNSColor.setFill()
+        NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -564,6 +703,40 @@ final class LinkPreviewTextView: NSTextView, NSViewToolTipOwner {
         refreshImageToolTips()
     }
 
+    // MARK: - Assistant actions
+
+    /// The Assistant submenu the preview's context menu adds for a selection.
+    /// Improve Writing is editing-only, so it is not offered here.
+    func assistantMenu() -> NSMenuItem? {
+        guard onAssistantAction != nil, selectedRange().length > 0 else { return nil }
+
+        let root = NSMenuItem(title: "Assistant", action: nil, keyEquivalent: "")
+        root.representedObject = assistantMenuItemKey
+        root.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+
+        let submenu = NSMenu()
+        submenu.addItem(assistantItem("Ask Assistant", action: .ask))
+        submenu.addItem(assistantItem("Explain", action: .explain))
+        submenu.addItem(assistantItem("Summarize", action: .summarize))
+        root.submenu = submenu
+        return root
+    }
+
+    private func assistantItem(_ title: String, action: AssistantSelectionAction) -> NSMenuItem {
+        let item = NSMenuItem(title: title,
+                              action: #selector(runAssistantAction(_:)),
+                              keyEquivalent: "")
+        item.target = self
+        item.representedObject = action.rawValue
+        return item
+    }
+
+    @objc private func runAssistantAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let action = AssistantSelectionAction(rawValue: raw) else { return }
+        onAssistantAction?(action)
+    }
+
     // MARK: - Image actions
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -571,6 +744,17 @@ final class LinkPreviewTextView: NSTextView, NSViewToolTipOwner {
         menu.items
             .filter { $0.representedObject as? String == imageMenuItemKey }
             .forEach { menu.removeItem($0) }
+        menu.items
+            .filter { $0.representedObject as? String == assistantMenuItemKey }
+            .forEach { menu.removeItem($0) }
+
+        if let assistant = assistantMenu() {
+            if !menu.items.isEmpty {
+                menu.addItem(.separator())
+            }
+            menu.addItem(assistant)
+        }
+
         guard let path = imagePath(at: event) else { return menu }
 
         clickedImagePath = path

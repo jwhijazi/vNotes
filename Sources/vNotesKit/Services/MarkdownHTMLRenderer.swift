@@ -231,7 +231,7 @@ public enum MarkdownHTMLRenderer {
     // MARK: - Inline
 
     private enum Marker: Int {
-        case code, bold, strike, link, italic, image
+        case code, bold, strike, highlight, link, italic, image
     }
 
     private struct MarkerHit {
@@ -260,6 +260,8 @@ public enum MarkdownHTMLRenderer {
                 output += "<strong>\(inlineHTML(String(inner.dropFirst(2).dropLast(2)), assetBaseURL: assetBaseURL))</strong>"
             case .strike:
                 output += "<del>\(inlineHTML(String(inner.dropFirst(2).dropLast(2)), assetBaseURL: assetBaseURL))</del>"
+            case .highlight:
+                output += "<mark>\(inlineHTML(String(inner.dropFirst(2).dropLast(2)), assetBaseURL: assetBaseURL))</mark>"
             case .italic:
                 output += "<em>\(inlineHTML(String(inner.dropFirst().dropLast()), assetBaseURL: assetBaseURL))</em>"
             case .link:
@@ -335,6 +337,15 @@ public enum MarkdownHTMLRenderer {
            let close = find("~~", in: NSRange(location: open.location + 2,
                                               length: ns.length - open.location - 2)) {
             candidates.append(MarkerHit(marker: .strike,
+                                        location: open.location,
+                                        length: close.upperBound - open.location))
+        }
+
+        if let open = find("==", in: searchRange),
+           let close = find("==", in: NSRange(location: open.location + 2,
+                                              length: ns.length - open.location - 2)),
+           close.location > open.location + 2 {
+            candidates.append(MarkerHit(marker: .highlight,
                                         location: open.location,
                                         length: close.upperBound - open.location))
         }
@@ -491,6 +502,12 @@ public enum MarkdownHTMLRenderer {
           color: rgba(0, 0, 0, 0.62);
         }
         blockquote p { margin: 0.35em 0; }
+        mark {
+          background: #F6E3A1;
+          color: inherit;
+          padding: 0 0.1em;
+          border-radius: 3px;
+        }
         ul, ol { margin: 0 0 1em; padding-left: 1.6em; }
         li { margin: 0.25em 0; }
         hr {

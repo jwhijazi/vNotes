@@ -23,6 +23,8 @@ final class NoteTextView: NSTextView {
     var onTableAction: ((NoteTableAction, Int) -> Void)?
     /// Right-click Assistant commands for a selection.
     var onAssistantAction: ((AssistantSelectionAction) -> Void)?
+    /// Right-click Highlight: wraps or unwraps `==` around the selection.
+    var onToggleHighlight: (() -> Void)?
     /// Pictures from the clipboard or a drag. Returns true when handled.
     var onInsertImages: (([NoteImageInput], Int?) -> Bool)?
     private var tableMenuIndex = 0
@@ -88,6 +90,17 @@ final class NoteTextView: NSTextView {
         if !menu.items.isEmpty {
             menu.addItem(.separator())
         }
+        let highlight = NSMenuItem(title: "Highlight",
+                                   action: #selector(toggleHighlightFromMenu),
+                                   keyEquivalent: "")
+        highlight.target = self
+        highlight.image = NSImage(systemSymbolName: "highlighter",
+                                  accessibilityDescription: nil)
+        menu.addItem(highlight)
+
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         item.representedObject = tableMenuItemKey
@@ -103,6 +116,10 @@ final class NoteTextView: NSTextView {
 
     @objc private func editTableFromMenu() {
         onTableAction?(.edit, tableMenuIndex)
+    }
+
+    @objc private func toggleHighlightFromMenu() {
+        onToggleHighlight?()
     }
 
     private func assistantItem(_ title: String,

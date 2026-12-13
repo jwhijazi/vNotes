@@ -55,7 +55,7 @@ public struct ContentView: View {
                 Divider()
                 StatusBarView()
             }
-            .navigationTitle(store.selectedDocument?.displayTitle ?? "Notes")
+            .navigationTitle(store.selectedDocument.map { NoteTitle.shortened($0.displayTitle) } ?? "Notes")
             .navigationSubtitle(navigationSubtitle)
             .toolbar {
                 // Search lives in the sidebar field, Edit > Search Notes…, and
@@ -278,6 +278,9 @@ public struct ContentView: View {
         .sheet(item: $store.assistantNoteRequest) { request in
             AssistantNoteSheet(store: store, draft: request.draft)
         }
+        .sheet(item: $store.webNoteRequest) { _ in
+            WebNoteSheet(store: store)
+        }
         .alert("Error", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }
@@ -323,10 +326,31 @@ public struct ContentView: View {
             ?? "Library root"
     }
 
-    /// Whether the voice model still has to be downloaded before the note can
-    /// be read.
+    /// The voice model the note is read with.
+    private var speechModel: SpeechModel {
+        prefs.selectedSpeechModel
+    }
+
+    private var speechLanguage: String {
+        prefs.selectedSpeechLanguage
+    }
+
+    private var speechVoice: String {
+        speech.effectiveVoice(for: speechModel,
+                              language: speechLanguage,
+                              preferred: prefs.speechVoice)
+    }
+
+    /// Whether the selected voice model still has to be downloaded before the
+    /// note can be read.
     private var isVoiceModelMissing: Bool {
-        !speech.isInstalled
+        !speech.isInstalled(speechModel)
+    }
+
+    /// The model is installed but has no voice to read with. This can only
+    /// happen for a Phonon bundle that never finished installing.
+    private var isSpeechVoiceMissing: Bool {
+        !isVoiceModelMissing && speechVoice.isEmpty
     }
 
     /// The symbol the toolbar button shows: stop while speaking, a crossed-out
@@ -339,7 +363,10 @@ public struct ContentView: View {
     private var readAloudHelp: String {
         if speech.isSpeaking { return "Stop reading" }
         if isVoiceModelMissing {
-            return "Read aloud needs the voice model. Click to download it in Settings."
+            return "Read aloud needs the \(speechModel.name) model. Click to download it in Settings."
+        }
+        if isSpeechVoiceMissing {
+            return "Choose a voice for \(speechModel.name) in Settings."
         }
         return "Read the note aloud from the cursor"
     }
@@ -347,7 +374,7 @@ public struct ContentView: View {
     /// Starts or stops the speech. When the voice model is missing, the button
     /// leads to the download instead of doing nothing.
     private func activateReadAloud() {
-        guard !isVoiceModelMissing else {
+        guard !isVoiceModelMissing, !isSpeechVoiceMissing else {
             openSpeechSettings()
             return
         }
@@ -367,17 +394,27 @@ public struct ContentView: View {
             speech.stop()
             return
         }
-        // The editor is not in the window while the Markdown preview is shown,
-        // so the caret text is empty there. Read the whole note instead.
-        let fromCaret = store.editor.textFromCaretToEnd()
-        let source = fromCaret.isEmpty ? (store.selectedDocument?.content ?? "") : fromCaret
-        let prose = MarkdownSpeech.prose(from: source)
+        // In the preview the source editor is off screen. Read the rendered
+        // text from the reading bar, or from the top when nothing was clicked.
+        // With the editor showing, keep the caret rule: end of note reads all.
+        let prose: String
+        if store.editor.isPreviewActive,
+           let preview = store.editor.previewSpeechText {
+            prose = MarkdownSpeech.prose(fromRendered: preview.text,
+                                         skipping: preview.codeBlockRanges)
+        } else {
+            let fromCaret = store.editor.textFromCaretToEnd()
+            let source = fromCaret.isEmpty ? (store.selectedDocument?.content ?? "") : fromCaret
+            prose = MarkdownSpeech.prose(from: source)
+        }
         guard !prose.isEmpty else {
             AccessibilityAnnouncer.announce("There is nothing to read.")
             return
         }
         speech.speak(prose,
-                     voice: prefs.speechVoice,
+                     model: speechModel,
+                     voice: speechVoice,
+                     language: speechLanguage,
                      speed: Float(prefs.speechSpeed),
                      noteURL: store.selectedDocument?.fileURL)
     }

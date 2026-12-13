@@ -20,7 +20,8 @@ struct MarkdownPreviewView: View {
                                 assetBaseURL: document.fileURL?.deletingLastPathComponent(),
                                 imageMaxWidth: contentWidth ?? 640,
                                 onSaveRemoteImage: onSaveRemoteImage,
-                                onLocateImage: onLocateImage)
+                                onLocateImage: onLocateImage,
+                                offersAssistantActions: true)
             .background(Color(nsColor: .textBackgroundColor))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

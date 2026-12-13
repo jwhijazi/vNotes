@@ -65,6 +65,24 @@ public enum NoteTitle {
         return lines.joined(separator: "\n")
     }
 
+    /// A display-only title for the window header. Long titles are cut at a
+    /// word boundary and end with an ellipsis; the note's own title line, file
+    /// name, tab, and sidebar keep the full text.
+    public static func shortened(_ title: String, limit: Int = 60) -> String {
+        let cleaned = title
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.count > limit else { return cleaned }
+        guard limit > 1 else { return "…" }
+
+        var cut = String(cleaned.prefix(limit))
+        if let lastSpace = cut.lastIndex(of: " ") {
+            cut = String(cut[..<lastSpace])
+        }
+        cut = cut.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cut.isEmpty ? "…" : cut + "…"
+    }
+
     /// Splits a note into the line that provides its title and the text after
     /// it. The title convention matches `title(in:fallback:)`.
     public static func titleAndBody(in text: String) -> (title: String, body: String)? {

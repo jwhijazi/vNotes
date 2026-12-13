@@ -243,9 +243,40 @@ public struct PreferencesView: View {
 
     // MARK: - Speech
 
+    private var speechModel: SpeechModel {
+        prefs.selectedSpeechModel
+    }
+
+    private var speechLanguage: String {
+        prefs.selectedSpeechLanguage
+    }
+
+    private var availableVoices: [SpeechVoice] {
+        let voices = speech.voices(for: speechModel)
+        guard speechModel.languages.count > 1 else { return voices }
+        return voices.filter { $0.languageCode == speechLanguage }
+    }
+
+    /// The state this pane shows. `SpeechService.state` belongs to one model;
+    /// reading the selected model directly avoids a flash when the picker
+    /// changes.
+    private var modelState: SpeechService.State {
+        guard speech.activeModelID == speechModel.id else {
+            return speech.isInstalled(speechModel) ? .ready : .notInstalled
+        }
+        return speech.state
+    }
+
     private var speechTab: some View {
         Form {
             Section {
+                Picker("Model", selection: $prefs.speechModelID) {
+                    ForEach(SpeechModelCatalog.all) { model in
+                        Text(model.name).tag(model.id)
+                    }
+                }
+                .disabled(speech.isDownloading)
+
                 speechModelRow
             } header: {
                 Text("Voice Model")
@@ -254,29 +285,48 @@ public struct PreferencesView: View {
             }
 
             Section {
-                Picker("Voice", selection: $prefs.speechVoice) {
-                    ForEach(SpeechVoiceCatalog.all) { voice in
-                        Text("\(voice.name) · \(voice.accent)")
-                            .tag(voice.id)
-                    }
-                }
-                .disabled(!speech.isInstalled)
-
-                LabeledContent("Speed") {
-                    HStack(spacing: 8) {
-                        Slider(value: $prefs.speechSpeed, in: 0.5...2.0, step: 0.05) {
-                            Text("Speed")
+                if speechModel.languages.count > 1 {
+                    Picker("Language", selection: languageBinding) {
+                        ForEach(speechModel.languages) { language in
+                            Text(language.name).tag(language.id)
                         }
-                        .labelsHidden()
-                        .frame(width: 180)
-
-                        Text(speedLabel)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 52, alignment: .trailing)
                     }
                 }
-                .disabled(!speech.isInstalled)
+
+                if availableVoices.isEmpty {
+                    LabeledContent("Voice") {
+                        Text(speech.isInstalled(speechModel)
+                             ? "No voices in this model"
+                             : "Download the model first")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Picker("Voice", selection: voiceBinding) {
+                        ForEach(availableVoices) { voice in
+                            Text("\(voice.name) · \(voice.accent)")
+                                .tag(voice.id)
+                        }
+                    }
+                    .disabled(!speech.isInstalled(speechModel))
+                }
+
+                if speechModel.supportsSpeed {
+                    LabeledContent("Speed") {
+                        HStack(spacing: 8) {
+                            Slider(value: $prefs.speechSpeed, in: 0.5...2.0, step: 0.05) {
+                                Text("Speed")
+                            }
+                            .labelsHidden()
+                            .frame(width: 180)
+
+                            Text(speedLabel)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 52, alignment: .trailing)
+                        }
+                    }
+                    .disabled(!speech.isInstalled(speechModel))
+                }
 
                 LabeledContent("Sample") {
                     SettingsActionButton(
@@ -289,43 +339,98 @@ public struct PreferencesView: View {
                             playVoiceSample()
                         }
                     }
-                    .help("Play a short sample with this voice and speed")
-                    .disabled(!speech.isInstalled)
+                    .help(speechModel.supportsSpeed
+                          ? "Play a short sample with this voice and speed"
+                          : "Play a short sample with this voice")
+                    .disabled(!speech.isInstalled(speechModel) || availableVoices.isEmpty)
                 }
             } header: {
                 Text("Voice")
             } footer: {
-                footerText("The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped. Play Sample previews the voice and speed.")
+                footerText(voiceFooter)
+            }
+
+            Section {
+                LabeledContent("License") {
+                    if let url = speechModel.licenseURL {
+                        Link(speechModel.license, destination: url)
+                    } else {
+                        Text(speechModel.license)
+                    }
+                }
+            } header: {
+                Text("Model License")
+            } footer: {
+                footerText(licenseFooter)
             }
         }
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onAppear { speech.refreshState() }
+        .onAppear {
+            speech.refreshState(for: speechModel)
+            ensureSelectedVoice()
+        }
+        .onChange(of: prefs.speechModelID) { _, _ in
+            speech.stop()
+            speech.refreshState(for: speechModel)
+            ensureSelectedVoice()
+        }
+        .onChange(of: prefs.speechLanguage) { _, _ in
+            ensureSelectedVoice()
+        }
+        .onChange(of: speech.state) { _, _ in
+            ensureSelectedVoice()
+        }
         .onDisappear {
             if isPlayingSample {
                 speech.stop()
             }
         }
         .confirmationDialog(
-            "Remove the voice model?",
+            "Remove \(speechModel.name)?",
             isPresented: $showRemoveModelConfirmation
         ) {
-            Button("Remove Voice Model", role: .destructive) {
-                speech.removeModels()
+            Button("Remove Model", role: .destructive) {
+                speech.remove(speechModel)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("vNotes will no longer read notes aloud. You can download the model again at any time.")
+            Text("vNotes will no longer read notes with this model. You can download it again at any time.")
         }
+    }
+
+    private var languageBinding: Binding<String> {
+        Binding(
+            get: { speechLanguage },
+            set: { newValue in
+                prefs.speechLanguage = newValue
+                if let first = speech.voices(for: speechModel)
+                    .first(where: { $0.languageCode == newValue }) {
+                    prefs.speechVoice = first.id
+                }
+            }
+        )
+    }
+
+    private var voiceBinding: Binding<String> {
+        Binding(
+            get: {
+                if availableVoices.contains(where: { $0.id == prefs.speechVoice }) {
+                    return prefs.speechVoice
+                }
+                return availableVoices.first?.id ?? ""
+            },
+            set: { prefs.speechVoice = $0 }
+        )
     }
 
     @ViewBuilder
     private var speechModelRow: some View {
-        switch speech.state {
+        switch modelState {
         case .notInstalled:
-            SettingsActionButton(title: "Download Voice Model…",
+            SettingsActionButton(title: "Download Model…",
                                  systemImage: "arrow.down.circle") {
-                speech.downloadModels()
+                speech.download(speechModel)
             }
         case .downloading(let progress):
             HStack(spacing: 8) {
@@ -349,7 +454,7 @@ public struct PreferencesView: View {
                     Text(modelSizeText)
                         .foregroundStyle(.secondary)
                 }
-                SettingsActionButton(title: "Remove Voice Model…",
+                SettingsActionButton(title: "Remove Model…",
                                      systemImage: "trash",
                                      isDestructive: true) {
                     showRemoveModelConfirmation = true
@@ -363,7 +468,7 @@ public struct PreferencesView: View {
                     .foregroundStyle(.secondary)
                 SettingsActionButton(title: "Try Again…",
                                      systemImage: "arrow.clockwise") {
-                    speech.downloadModels()
+                    speech.download(speechModel)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -371,34 +476,49 @@ public struct PreferencesView: View {
     }
 
     private var speechModelFooter: String {
-        switch speech.state {
+        switch modelState {
         case .notInstalled:
-            return "The voice model is about 100 MB. It is downloaded once and kept on your Mac, so vNotes itself stays small."
+            return "\(speechModel.name) is \(downloadSizeText). It is downloaded once and kept on your Mac, so vNotes itself stays small."
         case .downloading:
-            return "Downloading the voice model."
+            return "Downloading \(speechModel.name)."
         case .preparing:
-            return "Loading the voice model."
+            return "Loading \(speechModel.name)."
         case .ready, .speaking:
-            return "The voice model is on your Mac. vNotes reads notes without a network connection."
+            if speechModel.isPhonon {
+                return "\(speechModel.summary). Core ML keeps a compiled copy beside the bundle, so it takes about twice its download size on disk. vNotes reads notes without a network connection."
+            }
+            return "\(speechModel.summary). The model is on your Mac; vNotes reads notes without a network connection."
         case .failed:
-            return "The voice model could not be downloaded."
+            return "\(speechModel.name) could not be downloaded."
         }
     }
 
-    /// The size of the downloaded models on disk.
+    private var voiceFooter: String {
+        if !speech.isInstalled(speechModel) {
+            return "Download the model to choose a voice."
+        }
+        if speechModel.supportsSpeed {
+            return "The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped. Play Sample previews the voice and speed."
+        }
+        return "The note is read from the cursor to the end. Markdown syntax is removed, and code blocks are skipped. Phonon sets its speaking pace in the model file; choose a Kokoro voice to use the Speed slider."
+    }
+
+    private var licenseFooter: String {
+        switch speechModel.engine {
+        case .kokoro:
+            return "Kokoro-82M is licensed Apache 2.0. The model is downloaded from the kokoro-coreml project."
+        case .phonon:
+            return "Phonon 40M is by Gradium and licensed CC BY-NC 4.0, for non-commercial use. Voices come from gradium/phonon-voices (Apache 2.0)."
+        }
+    }
+
+    private var downloadSizeText: String {
+        ByteCountFormatter.string(fromByteCount: speechModel.downloadSize, countStyle: .file)
+    }
+
+    /// The size of the downloaded model on disk.
     private var modelSizeText: String {
-        let url = speech.modelDirectory
-        let fm = FileManager.default
-        guard let enumerator = fm.enumerator(at: url,
-                                             includingPropertiesForKeys: [.fileSizeKey],
-                                             options: [.skipsHiddenFiles]) else {
-            return "—"
-        }
-        var total: Int64 = 0
-        for case let file as URL in enumerator {
-            let values = try? file.resourceValues(forKeys: [.fileSizeKey])
-            total += Int64(values?.fileSize ?? 0)
-        }
+        let total = speech.modelSize(speechModel)
         guard total > 0 else { return "—" }
         return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
     }
@@ -415,14 +535,43 @@ public struct PreferencesView: View {
     }
 
     private var voiceSample: String {
-        let name = SpeechVoiceCatalog.voice(id: prefs.speechVoice)?.name ?? "selected"
-        return "Hi, I'm \(name). This is how vNotes will read your notes aloud."
+        let name = availableVoices.first(where: { $0.id == prefs.speechVoice })?.name
+            ?? "this voice"
+        switch speechLanguage {
+        case "fr":
+            return "Bonjour, je m'appelle \(name). Voici comment vNotes lira vos notes."
+        case "de":
+            return "Hallo, ich bin \(name). So liest vNotes deine Notizen vor."
+        case "es":
+            return "Hola, soy \(name). Así leerá vNotes tus notas."
+        case "pt":
+            return "Olá, eu sou \(name). É assim que o vNotes vai ler as suas notas."
+        case "ar":
+            return "مرحباً، هكذا سيقرأ vNotes ملاحظاتك."
+        default:
+            return "Hi, I'm \(name). This is how vNotes will read your notes aloud."
+        }
     }
 
     private func playVoiceSample() {
+        let voice = availableVoices.first(where: { $0.id == prefs.speechVoice })?.id
+            ?? availableVoices.first?.id
+            ?? ""
+        guard !voice.isEmpty else { return }
         speech.speak(voiceSample,
-                     voice: prefs.speechVoice,
+                     model: speechModel,
+                     voice: voice,
+                     language: speechLanguage,
                      speed: Float(prefs.speechSpeed))
+    }
+
+    /// Keeps the voice picker on a voice the installed model actually has.
+    private func ensureSelectedVoice() {
+        let voices = availableVoices
+        guard !voices.isEmpty else { return }
+        if !voices.contains(where: { $0.id == prefs.speechVoice }) {
+            prefs.speechVoice = voices[0].id
+        }
     }
 
     // MARK: - Assistant
@@ -439,6 +588,7 @@ public struct PreferencesView: View {
                 shortcutRow("New Note", "⌘N")
                 shortcutRow("New Folder…", "⇧⌘N")
                 shortcutRow("New Note with Assistant…", "⌥⌘N")
+                shortcutRow("New Note from Web Page…", "⇧⌘O")
                 shortcutRow("Open…", "⌘O")
                 shortcutRow("Close Tab", "⌘W")
                 shortcutRow("Close Window", "⇧⌘W")
@@ -452,6 +602,7 @@ public struct PreferencesView: View {
                 shortcutRow("Find Previous", "⇧⌘G")
                 shortcutRow("Replace All", "⌥⌘R")
                 shortcutRow("Search Notes…", "⌥⌘F")
+                shortcutRow("Highlight", "⇧⌘H")
             }
 
             Section("View") {

@@ -16,7 +16,7 @@ CONFIG="${1:-release}"
 BUILD_DIR="$ROOT/build"
 APP_NAME="vNotes"
 BUNDLE_ID="com.vnotes.app"
-VERSION="1.0.0"
+VERSION="1.1.0"
 DMG_NAME="$APP_NAME-$VERSION-$(uname -m).dmg"
 
 cd "$ROOT"
@@ -27,10 +27,10 @@ rm -f "$BUILD_DIR"/"$APP_NAME-$VERSION"*.dmg "$BUILD_DIR"/"$APP_NAME-$VERSION".d
 mkdir -p "$BUILD_DIR"
 
 echo "==> Building Swift package ($CONFIG)"
-# Native-arch build only: v1 targets Apple silicon. KokoroCoreML (speech)
-# fails to compile for x86_64 under SDK 27 (Float16), so no universal binary
-# yet — see docs/RELEASE-PLAN.md Phase 2. The DMG name carries $(uname -m)
-# so the artifact never over-promises the architecture.
+# Native-arch build only: v1 targets Apple silicon. The speech engines
+# (KokoroCoreML and PhononCore) are arm64-only, so no universal binary yet —
+# see docs/RELEASE-PLAN.md Phase 2. The DMG name carries $(uname -m) so the
+# artifact never over-promises the architecture.
 swift build -c "$CONFIG"
 
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"

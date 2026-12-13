@@ -43,6 +43,8 @@ public final class NoteStore: ObservableObject {
     /// The generated-note sheet, presented by `ContentView`. A prefilled draft
     /// starts the Create Note from Answer flow.
     @Published var assistantNoteRequest: AssistantNoteRequest?
+    /// The URL import sheet, presented by `ContentView`.
+    @Published var webNoteRequest: WebNoteRequest?
     @Published public var isOrganizePanelVisible = true
     @Published public private(set) var recentNoteURLs: [URL] = []
 
@@ -215,6 +217,65 @@ public final class NoteStore: ObservableObject {
     /// existing note.
     public func beginAssistantNote() {
         assistantNoteRequest = AssistantNoteRequest(draft: nil)
+    }
+
+    /// Opens the New Note from Web Page sheet.
+    public func beginWebNote() {
+        webNoteRequest = WebNoteRequest()
+    }
+
+    /// Creates a note from a web page. Pictures are stored beside the note
+    /// before the file is written, so every link in the note is local from the
+    /// first save. The source line at the bottom keeps the origin.
+    @discardableResult
+    func createWebNote(title: String,
+                              sourceTitle: String,
+                              markdown: String,
+                              source: URL,
+                              images: [WebNoteImage],
+                              in folder: URL?) -> NoteDocument? {
+        var cleanTitle = cleanedNoteName(title)
+        while cleanTitle.hasPrefix("#") {
+            cleanTitle.removeFirst()
+        }
+        cleanTitle = cleanTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, !body.isEmpty else { return nil }
+
+        saveCurrentIfNeeded()
+
+        let noteURL = library.allocateURL(named: cleanTitle, in: folder)
+        for image in images {
+            guard let asset = try? AttachmentStore.storeImage(
+                data: image.data,
+                fileExtension: image.fileExtension,
+                preferredName: image.preferredName,
+                forNoteAt: noteURL
+            ) else { continue }
+            body = body.replacingOccurrences(
+                of: "](\(image.remoteURL.absoluteString))",
+                with: "](\(asset.relativePath))"
+            )
+        }
+
+        let linkTitle = sourceTitle
+            .replacingOccurrences(of: "[", with: "")
+            .replacingOccurrences(of: "]", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceLine = "Source: [\(linkTitle.isEmpty ? cleanTitle : linkTitle)](\(source.absoluteString))"
+        let content = "# \(cleanTitle)\n\n\(body)\n\n\(sourceLine)\n"
+
+        let document = NoteDocument(content: content)
+        document.fileURL = noteURL
+        openDocuments.append(document)
+        currentDocument = document
+        save(document)
+        recordRecent(noteURL)
+        libraryRevision += 1
+        persistOpenTabs()
+        editor.requestFocus(for: document.id, content: document.content)
+        statusMessage = "Created “\(cleanTitle)”"
+        return document
     }
 
     /// Creates a note from a generated draft. The title becomes both the file

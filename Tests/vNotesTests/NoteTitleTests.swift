@@ -34,6 +34,25 @@ final class NoteTitleTests: XCTestCase {
         XCTAssertEqual(NoteTitle.replacingTitle(in: "![Photo](a.png)", with: "New"),
                        "![Photo](a.png)")
     }
+
+    func testShortenedLeavesShortTitlesAlone() {
+        XCTAssertEqual(NoteTitle.shortened("Weekly plan", limit: 20), "Weekly plan")
+        XCTAssertEqual(NoteTitle.shortened("  Spaced   title  ", limit: 20), "Spaced title")
+    }
+
+    func testShortenedCutsAtAWordBoundary() {
+        XCTAssertEqual(NoteTitle.shortened("A very long note title that keeps going", limit: 20),
+                       "A very long note…")
+    }
+
+    func testShortenedHardCutsWhenThereIsNoSpace() {
+        XCTAssertEqual(NoteTitle.shortened("Supercalifragilisticexpialidocious", limit: 20),
+                       "Supercalifragilistic…")
+    }
+
+    func testShortenedHandlesTinyLimits() {
+        XCTAssertEqual(NoteTitle.shortened("Any title", limit: 1), "…")
+    }
 }
 
 @MainActor

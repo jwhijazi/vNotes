@@ -152,6 +152,7 @@ struct SidebarView: View {
         .contextMenu {
             Button("New Note") { store.newNote() }
             Button("New Note with Assistant…") { store.beginAssistantNote() }
+            Button("New Note from Web Page…") { store.beginWebNote() }
             Button("New Folder…") { store.namingRequest = .newFolder }
         }
         .sheet(isPresented: Binding(
@@ -673,7 +674,12 @@ struct SidebarView: View {
             return
         }
 
-        guard speech.isInstalled else {
+        let model = prefs.selectedSpeechModel
+        let language = prefs.selectedSpeechLanguage
+        let voice = speech.effectiveVoice(for: model,
+                                          language: language,
+                                          preferred: prefs.speechVoice)
+        guard speech.isInstalled(model), !voice.isEmpty else {
             UserDefaults.standard.set(SettingsTab.speech.rawValue, forKey: SettingsTab.storageKey)
             openSettings()
             return
@@ -693,7 +699,9 @@ struct SidebarView: View {
         }
 
         speech.speak(prose,
-                     voice: prefs.speechVoice,
+                     model: model,
+                     voice: voice,
+                     language: language,
                      speed: Float(prefs.speechSpeed),
                      noteURL: key)
     }

@@ -55,7 +55,7 @@ enum ReadableTextExtractor {
     // MARK: - Content
 
     /// Prefers the semantic article body, then main, then body, then the page.
-    private static func contentRegion(_ html: String) -> String {
+    static func contentRegion(_ html: String) -> String {
         for tag in ["article", "main"] {
             if let match = firstMatch("<\(tag)\\b[^>]*>(.*?)</\(tag)>",
                                       in: html,

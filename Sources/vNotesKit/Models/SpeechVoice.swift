@@ -20,6 +20,44 @@ public struct SpeechVoice: Identifiable, Hashable, Sendable {
         self.accent = accent
         self.language = language
     }
+
+    /// The language code without the region, so `en-US` and `en-GB` both
+    /// match the English language.
+    public var languageCode: String {
+        language.split(separator: "-").first.map(String.init)?.lowercased()
+            ?? language.lowercased()
+    }
+
+    /// Reads a Phonon voice name such as `fr-FR · Coralie` into the fields the
+    /// Settings picker shows. The exporter names each voice after its file, so
+    /// the language and the display name travel with the model.
+    public static func phononVoice(id: String) -> SpeechVoice {
+        let parts = id.components(separatedBy: " · ")
+        let locale = (parts.first ?? id).trimmingCharacters(in: .whitespaces)
+        let name = parts.count > 1
+            ? parts[1].trimmingCharacters(in: .whitespaces)
+            : id
+        let code = locale.split(separator: "-").first.map(String.init)?.lowercased()
+            ?? locale.lowercased()
+        return SpeechVoice(id: id,
+                           name: name,
+                           accent: localeName(locale) ?? SpeechLanguage.displayName(for: code),
+                           language: code)
+    }
+
+    private static func localeName(_ locale: String) -> String? {
+        switch locale.lowercased() {
+        case "en-us": return "American"
+        case "en-gb": return "British"
+        case "fr-fr": return "French"
+        case "de-de": return "German"
+        case "es-es": return "Spanish (Spain)"
+        case "es-mx": return "Spanish (Mexico)"
+        case "pt-br": return "Portuguese (Brazil)"
+        case "ar": return "Arabic"
+        default: return nil
+        }
+    }
 }
 
 public enum SpeechVoiceCatalog {

@@ -11,7 +11,7 @@ public enum ReadingWidth {
 public final class Preferences: ObservableObject {
     public static let shared = Preferences()
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     private enum Key {
         static let fontSize = "vnotes.fontSize"
@@ -32,7 +32,11 @@ public final class Preferences: ObservableObject {
         static let selectedFolderPath = "vnotes.window.selectedFolder"
         static let selectedTag = "vnotes.window.selectedTag"
         static let tagsExpanded = "vnotes.window.tagsExpanded"
+        static let speechModel = "vnotes.speech.model"
         static let speechVoice = "vnotes.speech.voice"
+        static let speechLanguage = "vnotes.speech.language"
+        static let speechVoices = "vnotes.speech.voices"
+        static let speechLanguages = "vnotes.speech.languages"
         static let speechSpeed = "vnotes.speech.speed"
     }
 
@@ -55,17 +59,73 @@ public final class Preferences: ObservableObject {
         didSet { defaults.set(tagsExpanded, forKey: Key.tagsExpanded) }
     }
 
-    /// The Kokoro voice the note is read with.
-    @Published public var speechVoice: String {
-        didSet { defaults.set(speechVoice, forKey: Key.speechVoice) }
+    /// The voice each model was last read with. Keeping one per model means
+    /// switching from Kokoro to Phonon and back does not forget the choice.
+    private var voicesByModel: [String: String] = [:]
+    private var languagesByModel: [String: String] = [:]
+
+    /// The voice model the note is read with.
+    @Published public var speechModelID: String {
+        didSet {
+            guard oldValue != speechModelID else { return }
+            voicesByModel[oldValue] = speechVoice
+            languagesByModel[oldValue] = speechLanguage
+            defaults.set(voicesByModel, forKey: Key.speechVoices)
+            defaults.set(languagesByModel, forKey: Key.speechLanguages)
+            defaults.set(speechModelID, forKey: Key.speechModel)
+
+            let model = selectedSpeechModel
+            speechVoice = voicesByModel[speechModelID]
+                ?? SpeechModelCatalog.defaultVoiceID(for: model)
+                ?? ""
+            speechLanguage = languagesByModel[speechModelID] ?? model.defaultLanguage
+        }
     }
 
-    /// How fast the note is read, from 0.5 to 2.0.
+    /// The voice the active model reads with.
+    @Published public var speechVoice: String {
+        didSet {
+            defaults.set(speechVoice, forKey: Key.speechVoice)
+            voicesByModel[speechModelID] = speechVoice
+            defaults.set(voicesByModel, forKey: Key.speechVoices)
+        }
+    }
+
+    /// The language the active model normalizes text for.
+    @Published public var speechLanguage: String {
+        didSet {
+            defaults.set(speechLanguage, forKey: Key.speechLanguage)
+            languagesByModel[speechModelID] = speechLanguage
+            defaults.set(languagesByModel, forKey: Key.speechLanguages)
+        }
+    }
+
+    /// How fast the note is read, from 0.5 to 2.0. Kokoro only.
     @Published public var speechSpeed: Double {
         didSet { defaults.set(speechSpeed, forKey: Key.speechSpeed) }
     }
 
-    private init() {
+    /// The active voice model.
+    public var selectedSpeechModel: SpeechModel {
+        SpeechModelCatalog.model(id: speechModelID) ?? SpeechModelCatalog.kokoro
+    }
+
+    /// The active language, falling back to the model's first language when a
+    /// previously chosen language is not one the model speaks.
+    public var selectedSpeechLanguage: String {
+        let model = selectedSpeechModel
+        if model.languages.contains(where: { $0.id == speechLanguage }) {
+            return speechLanguage
+        }
+        return model.defaultLanguage
+    }
+
+    private convenience init() {
+        self.init(defaults: .standard)
+    }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
         fontSize = defaults.object(forKey: Key.fontSize) as? Double ?? 13
         useMonospacedFont = defaults.bool(forKey: Key.monospaced)
         useMarkdownStyling = defaults.object(forKey: Key.markdownStyling) as? Bool ?? true
@@ -75,7 +135,29 @@ public final class Preferences: ObservableObject {
         showWordCount = defaults.object(forKey: Key.showWordCount) as? Bool ?? true
         snapshotInterval = defaults.object(forKey: Key.snapshotInterval) as? Double ?? 60
         tagsExpanded = defaults.object(forKey: Key.tagsExpanded) as? Bool ?? false
-        speechVoice = defaults.string(forKey: Key.speechVoice) ?? SpeechVoiceCatalog.defaultVoiceID
+
+        let legacyVoice = defaults.string(forKey: Key.speechVoice)
+            ?? SpeechVoiceCatalog.defaultVoiceID
+        voicesByModel = defaults.dictionary(forKey: Key.speechVoices) as? [String: String] ?? [:]
+        languagesByModel = defaults.dictionary(forKey: Key.speechLanguages) as? [String: String] ?? [:]
+
+        let storedModelID = defaults.string(forKey: Key.speechModel)
+            ?? SpeechModelCatalog.defaultModelID
+        let modelID = SpeechModelCatalog.model(id: storedModelID)?.id
+            ?? SpeechModelCatalog.defaultModelID
+        speechModelID = modelID
+
+        let model = SpeechModelCatalog.model(id: modelID) ?? SpeechModelCatalog.kokoro
+        voicesByModel[modelID] = voicesByModel[modelID] ?? legacyVoice
+        speechVoice = voicesByModel[modelID] ?? legacyVoice
+
+        let storedLanguage = defaults.string(forKey: Key.speechLanguage) ?? ""
+        let language = model.languages.contains(where: { $0.id == storedLanguage })
+            ? storedLanguage
+            : (languagesByModel[modelID] ?? model.defaultLanguage)
+        speechLanguage = language
+        languagesByModel[modelID] = language
+
         speechSpeed = defaults.object(forKey: Key.speechSpeed) as? Double ?? 1.0
     }
 

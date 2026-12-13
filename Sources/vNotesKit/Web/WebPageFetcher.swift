@@ -35,7 +35,54 @@ struct WebPageFetcher: Sendable {
                           delegateQueue: nil)
     }()
 
+    /// Fetches a page and keeps its HTML, for turning it into a note.
+    func fetchDocument(_ url: URL) async throws -> WebDocument {
+        let payload = try await fetchPayload(url)
+        return WebDocument(requestedURL: payload.requestedURL,
+                           finalURL: payload.finalURL,
+                           title: payload.title,
+                           html: payload.body,
+                           isHTML: payload.isHTML)
+    }
+
     func fetch(_ url: URL, limitWords: Int = 4_000) async throws -> WebPage {
+        let payload = try await fetchPayload(url)
+        let raw = payload.body
+        let isHTML = payload.isHTML
+        let title = payload.title
+        let finalURL = payload.finalURL
+
+        let extracted: (text: String, isTruncated: Bool)
+        if isHTML {
+            extracted = ReadableTextExtractor.text(from: raw, limitWords: limitWords)
+        } else {
+            extracted = WebText.truncate(raw, toWords: limitWords)
+        }
+
+        let text = extracted.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw WebFetchError.emptyPage
+        }
+
+        return WebPage(requestedURL: url,
+                       finalURL: finalURL,
+                       title: title,
+                       text: text,
+                       wordCount: WebText.wordCount(text),
+                       isTruncated: extracted.isTruncated)
+    }
+
+    private struct Payload: Sendable {
+        let requestedURL: URL
+        let finalURL: URL
+        let title: String
+        let body: String
+        let isHTML: Bool
+    }
+
+    /// The one fetch loop. Redirects are followed by hand so every hop is
+    /// checked, and the body is capped before it is decoded.
+    private func fetchPayload(_ url: URL) async throws -> Payload {
         var current = url
 
         for _ in 0...Self.maxRedirects {
@@ -101,24 +148,11 @@ struct WebPageFetcher: Sendable {
                 ?? finalURL.host
                 ?? finalURL.absoluteString
 
-            let extracted: (text: String, isTruncated: Bool)
-            if isHTML {
-                extracted = ReadableTextExtractor.text(from: raw, limitWords: limitWords)
-            } else {
-                extracted = WebText.truncate(raw, toWords: limitWords)
-            }
-
-            let text = extracted.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else {
-                throw WebFetchError.emptyPage
-            }
-
-            return WebPage(requestedURL: url,
+            return Payload(requestedURL: url,
                            finalURL: finalURL,
                            title: title,
-                           text: text,
-                           wordCount: WebText.wordCount(text),
-                           isTruncated: extracted.isTruncated)
+                           body: raw,
+                           isHTML: isHTML)
         }
 
         throw WebFetchError.tooManyRedirects

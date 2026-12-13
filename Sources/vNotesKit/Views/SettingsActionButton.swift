@@ -23,5 +23,6 @@ struct SettingsActionButton: View {
         }
         .buttonStyle(.borderless)
         .contentShape(Rectangle())
+        .accessibilityLabel(title)
     }
 }

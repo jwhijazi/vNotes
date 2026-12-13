@@ -69,6 +69,9 @@ public struct TextViewRepresentable: NSViewRepresentable {
         textView.onAssistantAction = { [weak coordinator = context.coordinator] action in
             coordinator?.handleAssistantAction(action)
         }
+        textView.onToggleHighlight = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.controller.toggleHighlight()
+        }
         textView.onInsertImages = { [weak coordinator = context.coordinator] inputs, index in
             coordinator?.parent.insertImages(inputs, index) ?? false
         }
