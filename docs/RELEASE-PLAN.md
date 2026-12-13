@@ -40,7 +40,7 @@
 | 5 | Go public on GitHub | ✅ Done — 2026-12-09 |
 | 6 | Publish Release v1.0.0 | ✅ Done — 2026-12-09 |
 | 7 | After launch: automation & backlog | ⏳ Not started |
-| 8 | Release v1.1.0: multilingual speech, highlight, web import | ⏳ In progress |
+| 8 | Release v1.1.0: multilingual speech, highlight, web import | ✅ Done — 2026-12-13 |
 
 ---
 
@@ -113,8 +113,8 @@
 - [x] `[Me]` Add preview selection Assistant actions, read-position polish, and shortened window titles — 2026-12-13
 - [x] `[Me]` Update `AGENTS.md` (local), `README.md`, `docs/BRIEF.md`, `design/DESIGN-SYSTEM.md`, `docs/GLOSSARY.md`, `THIRD_PARTY_NOTICES.md`, and the version to 1.1.0 — 2026-12-13
 - [x] `[Me]` `swift test`: **479 passed, 7 skipped, 0 failures**. Gated Phonon engine tests (French/Arabic) and the hosted-download test passed — 2026-12-13
-- [ ] `[Together]` Build `vNotes-1.1.0-arm64.dmg`; verify checksum, codesign, plist version/minimum OS; mount and launch smoke test
-- [ ] `[You]` Publish `v1.1.0` with the DMG + `SHA256SUMS.txt`; confirm `phonon-models-v1` stays a prerelease
+- [x] `[Together]` Build `vNotes-1.1.0-arm64.dmg`; verify checksum, codesign, plist version/minimum OS; mount and launch smoke test — 12,804,445 bytes (12 MB), SHA-256 `95c8f288…51476`; codesign valid, plist 1.1.0 / macOS 15.0, arm64; mounted and v1.1.0 launch verified; public asset checksum matched — 2026-12-13
+- [x] `[You]` Publish `v1.1.0` with the DMG + `SHA256SUMS.txt`; confirm `phonon-models-v1` stays a prerelease — https://github.com/jwhijazi/vNotes/releases/tag/v1.1.0 published 2026-12-13; `latest` is v1.1.0; the model release remains a prerelease — 2026-12-13
 - [ ] `[You]` Optional: refresh `docs/images/speech.png` with a clean Settings-window capture and announce the release
 
 Release notes should call out multilingual on-device speech, `==highlight==`, New Note from Web Page…, preview polish, macOS 15+/Apple silicon, ad-hoc Gatekeeper instructions, and the on-demand model downloads.
@@ -146,3 +146,4 @@ Release notes should call out multilingual on-device speech, `==highlight==`, Ne
 | 2026-12-09 | Phase 6 complete | Jalal posted the Ko-fi announcement. Phase 6 ✅ Done — **vNotes 1.0.0 is publicly released**. Remaining plan items are Phase 7 (post-launch backlog, optional). |
 | 2026-12-13 | v1.1.0 features complete | Kokoro + Phonon 40M speech (EN/FR/DE/ES/PT/AR, on-demand Core ML bundles, per-model voice/language, license footer), `==highlight==`, New Note from Web Page…, preview selection/read-position polish, shortened window titles. `swift test`: 479 passed, 7 skipped, 0 failures; gated Phonon engine and hosted-download tests passed. Phonon models hosted on `phonon-models-v1`. |
 | 2026-12-13 | v1.1.0 release prep | `VERSION` → 1.1.0; README badge/artifact table/shortcuts/features and release plan updated. Awaiting release build, DMG verification, and publish. |
+| 2026-12-13 | v1.1.0 built + published | Commit `de9d43c` pushed to `main`. Release build succeeded (one pre-existing Sendable warning in `DragPayload.swift`). DMG 12,804,445 bytes, SHA-256 `95c8f288…51476`, codesign valid, plist 1.1.0/macOS 15, arm64. Mounted DMG and launched the v1.1.0 app copy; public asset downloaded and checksum matched. `v1.1.0` is the latest release; `phonon-models-v1` stays a prerelease. Optional speech screenshot/announcement remains. |
