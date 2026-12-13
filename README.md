@@ -37,7 +37,7 @@
 </p>
 
 - **Requires:** an Apple silicon Mac (M1 or later) running **macOS 15 (Sequoia)** or later
-- **Size:** ~9 MB disk image · **Price:** free, open source (MIT)
+- **Size:** ~12 MB disk image · **Price:** free, open source (MIT)
 
 ### First launch (please read)
 
@@ -45,6 +45,8 @@
 > vNotes is **ad-hoc signed, not notarized by Apple** (it's free — no $99/yr developer programme behind it yet). macOS may warn that the app "cannot be opened" or comes from an unidentified developer the first time you launch it.
 >
 > **Fix (once only):** in Finder, **Control-click (right-click) vNotes** in your Applications folder → **Open** → confirm **Open**.
+>
+> If macOS shows only **Move to Trash** and **Done**, open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to the vNotes message, then confirm.
 >
 > Or, in Terminal: `xattr -cr /Applications/vNotes.app`
 

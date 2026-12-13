@@ -85,6 +85,9 @@ This build is not notarized by Apple, so macOS may warn that vNotes
 "cannot be opened" or comes from an unidentified developer.
 To open it the first time: in Finder, Control-click (right-click)
 vNotes in your Applications folder, choose Open, then confirm Open.
+If macOS shows only "Move to Trash" and "Done", open System Settings,
+go to Privacy & Security, scroll to Security, click "Open Anyway" next
+to the vNotes message, then confirm.
 You only need to do this once.
 Alternatively, in Terminal run:
   xattr -cr /Applications/vNotes.app
